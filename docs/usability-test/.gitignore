@@ -1,0 +1,10 @@
+# 白紙の紙だけを入れる。記入済みの紙・写真・書き写した表は入れない。
+# ここに書いたファイル以外は、このフォルダに置いても git に入らない。
+*
+!.gitignore
+!README.md
+!print.css
+!script.html
+!sheet.html
+!questionnaire.html
+!tally.html
