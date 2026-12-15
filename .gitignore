@@ -2,3 +2,5 @@ node_modules
 .next
 .env.local
 .env
+# ユーザーテストの作業フォルダ（記入済みの記録を含むので入れない）
+/ux-study/
