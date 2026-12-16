@@ -3,11 +3,15 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import type { UnderwaterLight } from '@/lib/scene/light'
 
 // 頭上の海面から差し込む光。潜るほど遠く・暗くなり、浮上の直前にまた近づいてくる。
 // 曇天の海では弱く、快晴の海では明るい。現地が夜なら暗く、月が出ていれば銀色の光の筋が深いところまで差す
-export function SurfaceLight({ progress, clouds, outro, sunAltitude = 20, moonAltitude = -90, moonIllumination = 0 }: {
-  progress: number, clouds: number, outro: number, sunAltitude?: number, moonAltitude?: number, moonIllumination?: number
+// light を渡したとき（みんなで潜るとき）は、正直な光の決まり（lib/scene/light.ts）だけで明るさと色を決める。
+// 最低限の明るさを足さないので、深いところでは見えなくなる
+export function SurfaceLight({ progress, clouds, outro, sunAltitude = 20, moonAltitude = -90, moonIllumination = 0, light = null }: {
+  progress: number, clouds: number, outro: number, sunAltitude?: number, moonAltitude?: number, moonIllumination?: number,
+  light?: UnderwaterLight | null
 }) {
   const meshRef = useRef<THREE.Mesh>(null)
   const intensity = useRef(0)
@@ -18,6 +22,7 @@ export function SurfaceLight({ progress, clouds, outro, sunAltitude = 20, moonAl
       uTime: { value: 0 },
       uIntensity: { value: 0 },
       uMoon: { value: 0 },
+      uColor: { value: new THREE.Color(0.62, 0.84, 1.0) },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -30,6 +35,7 @@ export function SurfaceLight({ progress, clouds, outro, sunAltitude = 20, moonAl
       uniform float uTime;
       uniform float uIntensity;
       uniform float uMoon;
+      uniform vec3 uColor;
       varying vec2 vUv;
 
       void main() {
@@ -47,7 +53,7 @@ export function SurfaceLight({ progress, clouds, outro, sunAltitude = 20, moonAl
         // 加算合成では色に不透明度がもう一度かかる。海面の光はこれまでどおり（a の二乗）にし、
         // 月の筋だけは m に比例して足す（二乗すると、ほとんど見えなくなる）
         float alpha = max(a + m, 1e-4);
-        vec3 col = (vec3(0.62, 0.84, 1.0) * a * a + vec3(0.82, 0.88, 0.97) * m) / alpha;
+        vec3 col = (uColor * a * a + vec3(0.82, 0.88, 0.97) * m) / alpha;
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -64,10 +70,15 @@ export function SurfaceLight({ progress, clouds, outro, sunAltitude = 20, moonAl
     const day = THREE.MathUtils.smoothstep(sunAltitude, -6, 10)
     const moon = THREE.MathUtils.smoothstep(moonAltitude, -2, 5) * moonIllumination * (1 - day) * (1 - (clouds / 100) * 0.8)
     const sky = 0.55 + day * 0.45 + moon * 0.2
-    const target = (Math.pow(1 - depth, 1.6) * 1.2 + 0.08 + outro * 0.6) * (1 - (clouds / 100) * 0.5) * sky
+    const target = light
+      ? light.level * 1.28
+      : (Math.pow(1 - depth, 1.6) * 1.2 + 0.08 + outro * 0.6) * (1 - (clouds / 100) * 0.5) * sky
+    const moonTarget = light ? light.moonShare * light.level : moon
     intensity.current = THREE.MathUtils.lerp(intensity.current, target, Math.min(1, delta * 0.5))
-    moonLight.current = THREE.MathUtils.lerp(moonLight.current, moon, Math.min(1, delta * 0.3))
+    moonLight.current = THREE.MathUtils.lerp(moonLight.current, moonTarget, Math.min(1, delta * 0.3))
     const mat = mesh.material as THREE.ShaderMaterial
+    if (light) (mat.uniforms.uColor.value as THREE.Color).setRGB(light.color[0], light.color[1], light.color[2])
+    else (mat.uniforms.uColor.value as THREE.Color).setRGB(0.62, 0.84, 1.0)
     mat.uniforms.uIntensity.value = intensity.current
     mat.uniforms.uMoon.value = moonLight.current
     mat.uniforms.uTime.value = state.clock.elapsedTime

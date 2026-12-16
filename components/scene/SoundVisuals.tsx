@@ -19,7 +19,8 @@ function useSeaEventQueue(type: SeaEvent['type']) {
 const BUBBLE_MAX = 40
 const BUBBLE_Z = 1.2
 
-export function SoundBubbles() {
+/** 正直な光の明るさ 0..1（lib/scene/light.ts）。暗いところでは、光を受けて見えるものも見えなくなる */
+export function SoundBubbles({ lightLevel = 1 }: { lightLevel?: number }) {
   const queue = useSeaEventQueue('bubbles')
   const { camera, viewport } = useThree()
   const state = useMemo(() => ({
@@ -42,7 +43,7 @@ export function SoundBubbles() {
   }, [])
 
   const shaderArgs = useMemo(() => ({
-    uniforms: { uPixelsPerUnit: { value: 1 } },
+    uniforms: { uPixelsPerUnit: { value: 1 }, uLight: { value: 1 } },
     vertexShader: `
       attribute float aAlpha;
       attribute float aSize;
@@ -59,6 +60,7 @@ export function SoundBubbles() {
       }
     `,
     fragmentShader: `
+      uniform float uLight;
       varying float vAlpha;
       varying float vBlur;
       void main() {
@@ -74,7 +76,7 @@ export function SoundBubbles() {
         float caustic = exp(-dot(c - vec2(0.08, 0.22), c - vec2(0.08, 0.22)) * 60.0) * 0.22;
         vec2 h = c - vec2(-0.2, -0.24);
         float shine = exp(-dot(h, h) * mix(260.0, 70.0, vBlur)) * 0.55;
-        float a = (ring * lit * 0.6 + caustic + shine) * vAlpha;
+        float a = (ring * lit * 0.6 + caustic + shine) * vAlpha * uLight;
         gl_FragColor = vec4(vec3(0.82, 0.93, 1.0) * a, a);
       }
     `,
@@ -90,6 +92,7 @@ export function SoundBubbles() {
     // 1 ワールド単位が、距離 1 のところで何ピクセルになるか（画面の大きさが変わっても合うよう毎回求める）
     const cam = frame.camera as THREE.PerspectiveCamera
     if (material.current) {
+      material.current.uniforms.uLight.value = lightLevel
       material.current.uniforms.uPixelsPerUnit.value = (frame.size.height * frame.viewport.dpr) / (2 * Math.tan((cam.fov * Math.PI) / 360))
     }
     // 画面の端からの位置を、そのときの画面の広さで決める
@@ -148,7 +151,8 @@ export function SoundBubbles() {
 // --- 鯨 ---
 const WHALE_SLOTS = 3
 
-export function WhaleGlow() {
+/** 正直な光の明るさ 0..1（lib/scene/light.ts）。暗いところでは、光を受けて見えるものも見えなくなる */
+export function WhaleGlow({ lightLevel = 1 }: { lightLevel?: number }) {
   const queue = useSeaEventQueue('whale')
   const { camera, viewport } = useThree()
   const meshes = useRef<(THREE.Mesh | null)[]>([])
@@ -199,8 +203,8 @@ export function WhaleGlow() {
       const t = now - slot.start
       // 声と同じ形：1.4 秒かけて明るみ、4.5 秒ほどで消える
       const env = THREE.MathUtils.smoothstep(t, 0, 1.4) * (1 - THREE.MathUtils.smoothstep(t, 2.0, 4.8))
-      materials[i].uniforms.uAlpha.value = env * slot.level * 0.5
-      mesh.visible = env > 0.001
+      materials[i].uniforms.uAlpha.value = env * slot.level * 0.5 * lightLevel
+      mesh.visible = env * lightLevel > 0.001
       // 窓（球）の後ろに隠れないよう、画面の下のほうに出す
       mesh.position.set(slot.x, -view.height * 0.43, -6)
       // 明るみは、鳴いているあいだにゆっくり広がる
@@ -232,7 +236,8 @@ const CHORD_TINTS: [number, number, number][] = [
   [0.06, 0.32, 0.62], // VII：深い青
 ]
 
-export function ChordTint({ progress }: { progress: number }) {
+/** 正直な光の明るさ 0..1（lib/scene/light.ts）。暗いところでは、光を受けて見えるものも見えなくなる */
+export function ChordTint({ progress, lightLevel = 1 }: { progress: number, lightLevel?: number }) {
   const queue = useSeaEventQueue('chord')
   const meshRef = useRef<THREE.Mesh>(null)
   const target = useRef({ color: new THREE.Color(...CHORD_TINTS[0]), on: 0 })
@@ -274,7 +279,7 @@ export function ChordTint({ progress }: { progress: number }) {
     const k = Math.min(1, delta / 8)
     ;(mat.uniforms.uColor.value as THREE.Color).lerp(target.current.color, k)
     const depth = THREE.MathUtils.clamp(progress, 0, 1)
-    const goal = target.current.on * 0.14 * (1 - depth * 0.35)
+    const goal = target.current.on * 0.14 * (1 - depth * 0.35) * lightLevel
     mat.uniforms.uAlpha.value = THREE.MathUtils.lerp(mat.uniforms.uAlpha.value, goal, Math.min(1, delta / 4))
     mesh.visible = mat.uniforms.uAlpha.value > 0.002
   })

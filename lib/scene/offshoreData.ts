@@ -15,6 +15,9 @@ export type OffshoreSea = {
 }
 
 export const SEABED_SIZE = 384
+/** public/seabed/fine/<slug>.bin の、候補点 1 つぶんの一辺（点の数）と長さ（km） */
+export const FINE_SIZE = 49
+export const FINE_KM = 24
 
 export const OFFSHORE: Record<string, OffshoreSea> = {
   "Svalbard": {

@@ -17,6 +17,9 @@
 出力:
     public/seabed/<slug>.bin  384×384 の 16 ビット（リトルエンディアン、北の行から、西から東へ）。
                               値は水深（m）。陸は 0
+    public/seabed/fine/<slug>.bin  候補点ごとの、まわり 24 km 四方の細かい海底（ソナーで知る海底）。
+                              49×49 の 16 ビット（リトルエンディアン、北の行から、西から東へ、500 m ごと）を、
+                              候補点の順に並べたもの。値は水深（m）。陸とデータのない所は 0。真ん中は候補点の水深
     lib/scene/offshoreData.ts 海ごとの、いちばん近い公海の点、候補点とその水深、海底データの範囲
 
 公海のデータには法的な効力がない。GEBCO の水深は航海には使えない。ここでは、決まりと景色に使うだけ。
@@ -35,6 +38,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SIZE = 384
 RADIUS_KM = 300
 STEP_DEG = 0.25
+FINE_SIZE = 49  # 候補点のまわりの細かい海底の一辺（点の数）。真ん中の点が候補点
+FINE_KM = 24  # その一辺の長さ（10 秒ごとのソナーのこだまが届く、半径 7.5 km より広く）
 EARTH_KM = 6371
 
 
@@ -166,6 +171,37 @@ def resample(grid: np.ndarray, size: int) -> np.ndarray:
         return np.where(n > 0, box_sum(total) / n, np.nan)
 
 
+def bilinear(data, box, lat, lon):
+    """縮める前のデータを、緯度・経度で双線形に読む（格子の中心どうしのあいだ）。範囲の外と欠けは nan"""
+    rows, cols = data.shape
+    fy = (box['north'] - lat) / (box['north'] - box['south']) * rows - 0.5
+    fx = (lon - box['west']) / (box['east'] - box['west']) * cols - 0.5
+    y0, x0 = np.floor(fy).astype(int), np.floor(fx).astype(int)
+    wy, wx = fy - y0, fx - x0
+    out = np.full(lat.shape, np.nan)
+    ok = (y0 >= 0) & (x0 >= 0) & (y0 + 1 < rows) & (x0 + 1 < cols)
+    y0, x0, wy, wx = y0[ok], x0[ok], wy[ok], wx[ok]
+    out[ok] = (data[y0, x0] * (1 - wy) * (1 - wx) + data[y0, x0 + 1] * (1 - wy) * wx
+               + data[y0 + 1, x0] * wy * (1 - wx) + data[y0 + 1, x0 + 1] * wy * wx)
+    return out
+
+
+def fine_patches(data, box, plat, plon, point_depth):
+    """候補点ごとに、まわり FINE_KM 四方を FINE_SIZE×FINE_SIZE で読む（北が上、東が右）"""
+    half = FINE_KM / 2
+    offs = np.linspace(-half, half, FINE_SIZE)
+    dy, dx = np.meshgrid(-offs, offs, indexing='ij')  # 行は北から
+    out = np.zeros((len(plat), FINE_SIZE, FINE_SIZE), dtype='<u2')
+    for i, (la, lo) in enumerate(zip(plat, plon)):
+        lat = la + dy / 111.32
+        lon = lo + dx / (111.32 * max(0.05, np.cos(np.radians(la))))
+        depth = -bilinear(data, box, lat.ravel(), lon.ravel()).reshape(lat.shape)
+        depth = np.where(np.isnan(depth) | (depth <= 0), 0, np.round(depth))
+        depth[FINE_SIZE // 2, FINE_SIZE // 2] = point_depth[i]
+        out[i] = np.clip(depth, 0, 65535).astype('<u2')
+    return out
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
@@ -177,7 +213,9 @@ def main():
 
     out_dir = ROOT / 'public' / 'seabed'
     out_dir.mkdir(parents=True, exist_ok=True)
-    for old in out_dir.glob('*.bin'):
+    fine_dir = out_dir / 'fine'
+    fine_dir.mkdir(parents=True, exist_ok=True)
+    for old in [*out_dir.glob('*.bin'), *fine_dir.glob('*.bin')]:
         old.unlink()
 
     seas = []
@@ -199,6 +237,9 @@ def main():
         depth = np.minimum(resample(data, SIZE), 0.0)
         meters = np.clip(np.round(-np.nan_to_num(depth, nan=0.0)), 0, 65535).astype('<u2')
         (out_dir / f'{slug(name)}.bin').write_bytes(meters.tobytes())
+        fine = fine_patches(data, box, plat, plon, point_depth)
+        (fine_dir / f'{slug(name)}.bin').write_bytes(fine.tobytes())
+        missing = float((fine == 0).mean())
         seas.append({
             'name': name,
             'nearest': [round(hs_lat, 3), round(hs_lon, 3)],
@@ -207,7 +248,7 @@ def main():
             'depths': point_depth.tolist(),
         })
         print(f'{name:<20} {len(plat):>4} points  nearest high seas {gc_km(lat, lon, hs_lat, hs_lon):5.0f} km  '
-              f'seabed {int(meters.min()):>5}..{int(meters.max()):>5} m  points {point_depth.min():>5}..{point_depth.max():>5} m')
+              f'seabed {int(meters.min()):>5}..{int(meters.max()):>5} m  points {point_depth.min():>5}..{point_depth.max():>5} m  fine missing {missing:4.1%}')
 
     lines = [
         '// scripts/make-offshore.py が作るファイル。手で書き換えない',
@@ -227,6 +268,9 @@ def main():
         '}',
         '',
         f'export const SEABED_SIZE = {SIZE}',
+        '/** public/seabed/fine/<slug>.bin の、候補点 1 つぶんの一辺（点の数）と長さ（km） */',
+        f'export const FINE_SIZE = {FINE_SIZE}',
+        f'export const FINE_KM = {FINE_KM}',
         '',
         'export const OFFSHORE: Record<string, OffshoreSea> = {',
     ]

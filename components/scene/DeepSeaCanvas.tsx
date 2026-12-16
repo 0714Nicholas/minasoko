@@ -9,6 +9,9 @@ import { CompanionLights } from './CompanionLights'
 import { SurfaceLight } from './SurfaceLight'
 import { Seabed } from './Seabed'
 import { ChordTint, SoundBubbles, WhaleGlow } from './SoundVisuals'
+import { SonarSeabed } from './SonarSeabed'
+import type { UnderwaterLight } from '@/lib/scene/light'
+import type { SonarState } from '@/lib/scene/sonar'
 
 export interface DeepSeaCanvasProps {
   progress?: number
@@ -56,9 +59,14 @@ export interface DeepSeaCanvasProps {
   seaName?: string | null
   /** 潜っている点（沖の公海）。海底は、この点を真ん中にして敷く */
   seaPoint?: { lat: number; lon: number } | null
+  /** 正直な光（みんなで潜るとき）。渡すと、光を受けて見えるものは、この明るさでしか見えない */
+  light?: UnderwaterLight | null
+  /** ソナー（みんなで潜るとき）。渡すと、海底は光ではなく、音が届いた所だけ見える */
+  sonar?: (SonarState & { pointIndex: number }) | null
 }
 
 export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
+  const lightLevel = props.light ? props.light.level : 1
   return (
     <div style={{ position: 'absolute', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 0 }}>
       <Canvas
@@ -76,21 +84,25 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             sunAltitude={props.sunAltitude}
             moonAltitude={props.moonAltitude}
             moonIllumination={props.moonIllumination}
+            light={props.light}
           />
 
-          {/* その海のほんとうの海底。潜航の後半に霧の奥から浮かぶ */}
-          <Seabed
+          {/* その海のほんとうの海底。みんなで潜るときはソナーで知り、ひとりで潜るときは潜航の後半に霧の奥から浮かぶ */}
+          {props.sonar && props.seaName ? (
+            <SonarSeabed seaName={props.seaName} pointIndex={props.sonar.pointIndex} sonar={props.sonar} />
+          ) : null}
+          {props.sonar ? null : <Seabed
             seaName={props.seaName}
             seaPoint={props.seaPoint}
             progress={props.progress || 0}
             outro={props.surfaceOutro || 0}
             sunAltitude={props.sunAltitude}
-          />
+          />}
 
-          {/* 聞こえる音を、目にも見せる */}
-          <ChordTint progress={props.progress || 0} />
-          <WhaleGlow />
-          <SoundBubbles />
+          {/* 聞こえる音を、目にも見せる（光を受けて見えるものなので、暗いところでは見えない） */}
+          <ChordTint progress={props.progress || 0} lightLevel={lightLevel} />
+          <WhaleGlow lightLevel={lightLevel} />
+          <SoundBubbles lightLevel={lightLevel} />
 
           <SeaWindow {...props} />
 
@@ -103,6 +115,7 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             clouds={props.clouds || 0}
             isSuspended={props.isSuspended}
             resonancePulse={props.resonancePulse} // 🚨 追加：衝撃波を雪に伝える
+            lightLevel={lightLevel}
           />
           <MarineSnow
             variant="far"
@@ -113,6 +126,7 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             clouds={props.clouds || 0}
             isSuspended={props.isSuspended}
             resonancePulse={props.resonancePulse} // 🚨 追加：衝撃波を雪に伝える
+            lightLevel={lightLevel}
           />
 
           <CompanionLights count={props.companionCount || 0} />
