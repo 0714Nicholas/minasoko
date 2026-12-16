@@ -261,7 +261,7 @@ const hudStyles = `
   .window-slot { flex: 1 1 0; min-height: 130px; width: 100%; max-width: 600px; margin: 14px 0; }
   .sea-landing .landing-inner { gap: 0; }
   .sea-landing .descend-beacon { margin: 18px 0 14px; padding: 14px 44px; text-transform: none; }
-  .sea-landing .descend-word { font-size: 16px; letter-spacing: 0.3em; margin-right: -0.3em; }
+  .sea-landing .descend-word { font-size: 20px; letter-spacing: 0.4em; margin-right: -0.4em; }
   .landing-note { font-size: 12px; color: rgba(255, 255, 255, 0.72); text-align: center; }
   .sea-landing .landing-link { margin-top: 14px; font-size: 11px; text-transform: none; }
   /* 仲間の部屋 */
