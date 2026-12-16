@@ -1,7 +1,8 @@
 import { timingSafeEqual } from 'node:crypto'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { sendNotification, setVapidDetails, WebPushError } from 'web-push'
-import { isNightlyDive, portForTime } from '@/lib/schedule/diveSchedule'
+import { isNightlyDive } from '@/lib/schedule/diveSchedule'
+import { seaForDive } from '@/lib/schedule/moonSea'
 import { PUSH_PUBLIC_KEY, REMIND_LEAD_MINUTES } from '@/lib/push/shared'
 import { SITE_URL } from '@/lib/site'
 import { seaCondition, shortPlaceName } from '@/lib/weather/seaCondition'
@@ -85,9 +86,11 @@ export function dateIn(ms: number, timeZone: string): string {
 }
 
 // 自分の /api/weather を通して取る（同じキャッシュを使い、OpenWeather への問い合わせを増やさない）
-export async function fetchSlotWeather(origin: string, query: string): Promise<SlotWeather> {
+/** その潜航で潜る点（沖の公海）の天気 */
+export async function fetchSlotWeather(origin: string, slotMs: number): Promise<SlotWeather> {
+  const { point } = seaForDive(slotMs)
   try {
-    const res = await fetch(new URL(`/api/weather?city=${encodeURIComponent(query)}`, origin), {
+    const res = await fetch(new URL(`/api/weather?lat=${point.lat}&lon=${point.lon}`, origin), {
       signal: AbortSignal.timeout(5000),
       cache: 'no-store',
     })
@@ -95,7 +98,7 @@ export async function fetchSlotWeather(origin: string, query: string): Promise<S
     const json = await res.json()
     if (typeof json.windSpeed !== 'number') return null
     const temp = typeof json.temp === 'number' ? json.temp : null
-    // 画面の「スヴァールバルは、いま吹雪。」と同じ言葉にする
+    // 画面の「スヴァールバルの沖は、いま吹雪。」と同じ言葉にする
     const word = temp == null ? null : seaCondition({
       windSpeed: json.windSpeed,
       rainAmount: (Number(json.rain1h) || 0) + (Number(json.rain3h) || 0),
@@ -109,14 +112,14 @@ export async function fetchSlotWeather(origin: string, query: string): Promise<S
   }
 }
 
-// 例：「スヴァールバルは、いま吹雪。風 12.1 m/s・-9.8°C」
+// 例：「スヴァールバルの沖は、いま吹雪。風 12.1 m/s・-9.8°C」
 function seaText(slotMs: number, weather: SlotWeather): string {
-  const port = portForTime(slotMs)
-  if (!weather) return `今日の海は ${port.label}`
+  const { port } = seaForDive(slotMs)
+  if (!weather) return `今日の海は ${port.label}の沖`
   const temp = weather.temp != null ? `・${weather.temp.toFixed(1)}°C` : ''
   const numbers = `風 ${weather.windSpeed.toFixed(1)} m/s${temp}`
-  if (weather.word) return `${shortPlaceName(port.label)}は、いま${weather.word}。${numbers}`
-  return `今日の海は ${port.label}。${numbers}`
+  if (weather.word) return `${shortPlaceName(port.label)}の沖は、いま${weather.word}。${numbers}`
+  return `今日の海は ${port.label}の沖。${numbers}`
 }
 
 export function reminderMessage(slotMs: number, timeZone: string, weather: SlotWeather): PushMessage {

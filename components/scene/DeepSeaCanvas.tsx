@@ -54,6 +54,8 @@ export interface DeepSeaCanvasProps {
   moonSide?: number
   /** いま潜っている海の名前（ports.ts の name）。その海の海底を敷く */
   seaName?: string | null
+  /** 潜っている点（沖の公海）。海底は、この点を真ん中にして敷く */
+  seaPoint?: { lat: number; lon: number } | null
 }
 
 export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
@@ -79,6 +81,7 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
           {/* その海のほんとうの海底。潜航の後半に霧の奥から浮かぶ */}
           <Seabed
             seaName={props.seaName}
+            seaPoint={props.seaPoint}
             progress={props.progress || 0}
             outro={props.surfaceOutro || 0}
             sunAltitude={props.sunAltitude}

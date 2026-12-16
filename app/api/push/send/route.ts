@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { SCHEDULED_BREAK_MS, SCHEDULED_DIVE_MS, portForTime } from '@/lib/schedule/diveSchedule'
+import { SCHEDULED_BREAK_MS, SCHEDULED_DIVE_MS } from '@/lib/schedule/diveSchedule'
 import {
   dateIn,
   deliver,
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
   }
 
   // 海は全員共通なので、天気は 1 回だけ取る
-  const weather = await fetchSlotWeather(req.nextUrl.origin, portForTime(slot).query)
+  const weather = await fetchSlotWeather(req.nextUrl.origin, slot)
 
   let sent = 0
   let gone = 0

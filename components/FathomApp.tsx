@@ -17,6 +17,7 @@ import { useFathomDescent } from '@/hooks/useFathomDescent'
 import { useFathomMemory } from '@/hooks/useFathomMemory'
 
 import { PORTS } from '@/lib/scene/ports'
+import { nearestOffshorePoint } from '@/lib/schedule/moonSea'
 import { SONAR_CSS, SonarScope, bearingFromJapan, portsByBearing } from '@/components/SonarScope'
 import { createRoomId, readRoomFromUrl, roomChannelId, roomInviteUrl, writeRoomToUrl } from '@/lib/room'
 import { SITE_NAME, SITE_TAGLINE } from '@/lib/site'
@@ -549,7 +550,7 @@ function ScheduledDiveStage({ schedule, sea, windowSlotRef, othersDiving, others
         <div className="nightly-sub">
           {isNightly
             ? diveCountLabel(schedule.phase, others)
-            : `${shortPlaceName(nightly.port.label)}へ　あと ${formatWait(nightly.startsAt - now)}`}
+            : `${shortPlaceName(nightly.port.label)}の沖へ　あと ${formatWait(nightly.startsAt - now)}`}
         </div>
         <div className="nightly-reminder">{notifyToggle}</div>
       </div>
@@ -557,7 +558,7 @@ function ScheduledDiveStage({ schedule, sea, windowSlotRef, othersDiving, others
       <div ref={windowSlotRef} className="window-slot" aria-hidden="true" />
 
       <div className="landing-inner">
-        <SeaCaptionText place={shortPlaceName(schedule.port.label)} sea={sea} />
+        <SeaCaptionText place={`${shortPlaceName(schedule.port.label)}の沖`} sea={sea} />
         <button
           type="button"
           className={`descend-beacon in-flow ${isLeaving ? 'is-leaving' : ''}`}
@@ -597,6 +598,13 @@ function ScheduledDiveStage({ schedule, sea, windowSlotRef, othersDiving, others
           {/* 海底の出典（GEBCO の利用条件で、出典を示すことが求められている） */}
           {' · '}
           <span>Seabed: <a href="https://www.gebco.net/" target="_blank" rel="noopener noreferrer">GEBCO 2026 Grid</a></span>
+          {/* 公海の範囲の出典（CC BY 4.0 の条件で、出典と利用条件を示す） */}
+          {' · '}
+          <span>
+            High seas: <a href="https://www.marineregions.org/" target="_blank" rel="noopener noreferrer">Marine Regions</a>
+            {' '}
+            (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>)
+          </span>
         </p>
       </div>
     </div>
@@ -898,7 +906,11 @@ export function FathomApp() {
     if (scheduleActive) setCity(schedule.port.query)
   }, [scheduleActive, schedule.port.query])
 
-  const { data, loading } = useWeather(city)
+  // 潜るのは、目印の港の沖の公海。定時潜航は月で決まった点、ひとりで潜るときは港からいちばん近い公海の点
+  const soloPort = PORTS.find((p) => p.query === city) ?? null
+  const divePoint = scheduleActive ? schedule.point : soloPort ? nearestOffshorePoint(soloPort) : null
+  const weatherName = scheduleActive ? `${schedule.port.name} offshore` : soloPort ? `${soloPort.name} offshore` : city
+  const { data, loading } = useWeather(weatherName, divePoint)
 
   const windSpeed = data?.windSpeed ?? 4.2
   const rainAmount = (data?.rain1h ?? 0) + (data?.rain3h ?? 0)
@@ -1186,7 +1198,7 @@ export function FathomApp() {
 
   // ロック画面に、いま潜っている海と、その海の様子を出す（「小笠原諸島 — いま穏やか」）。
   // 海を切り替えた直後は、新しい天気が届くまで海の名前だけにする（前の海の天気を出さない）
-  const nowPlayingPlace = currentPortLabel ? shortPlaceName(currentPortLabel) : SITE_NAME
+  const nowPlayingPlace = currentPortLabel ? `${shortPlaceName(currentPortLabel)}の沖` : SITE_NAME
   const nowPlayingTitle = seaCaption ? `${nowPlayingPlace} — いま${seaCaption.word}` : nowPlayingPlace
   const nowPlayingAlbum = sessionPhase === 'interval' || scheduledWaiting
     ? '水面で休憩'
@@ -1421,6 +1433,7 @@ export function FathomApp() {
           moonSide={moonSide}
           surfacePulse={surfacePulse}
           seaName={currentPortName}
+          seaPoint={divePoint}
         />
       </div>
 
@@ -1477,7 +1490,7 @@ export function FathomApp() {
             <p className="font-mincho surface-panel-text" style={{ color: 'rgba(255,255,255,0.85)' }}>
               {seaNow ? (
                 <>
-                  {currentPortLabel ? `${shortPlaceName(currentPortLabel)}は、いま${seaNow.word}。` : `海は、いま${seaNow.word}。`}
+                  {currentPortLabel ? `${shortPlaceName(currentPortLabel)}の沖は、いま${seaNow.word}。` : `海は、いま${seaNow.word}。`}
                   <br/>
                   {seaNow.audible ? 'その音が、潜るほど遠くなっていく。' : '静かな水面から、ゆっくり沈んでいく。'}
                 </>
@@ -1577,7 +1590,7 @@ export function FathomApp() {
             ) : null}
 
             <div className={`hud-top-right ${visibilityClass(settled, 3)}`} style={{ textAlign: 'right' }}>
-              <SeaCaptionText place={currentPortLabel ? shortPlaceName(currentPortLabel) : (data?.city ?? '')} sea={seaCaption} align="right" />
+              <SeaCaptionText place={currentPortLabel ? `${shortPlaceName(currentPortLabel)}の沖` : (data?.city ?? '')} sea={seaCaption} align="right" />
               {fathomMode === 'scheduled' ? (
                 <div className="font-mincho hud-presence">
                   {roomId ? '仲間の部屋　' : isNightlyDive(schedule.diveStartsAt) && sessionPhase !== 'interval' ? 'みんなの潜航　' : ''}

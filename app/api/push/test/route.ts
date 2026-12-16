@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { SCHEDULED_BREAK_MS, SCHEDULED_DIVE_MS, portForTime } from '@/lib/schedule/diveSchedule'
+import { SCHEDULED_BREAK_MS, SCHEDULED_DIVE_MS } from '@/lib/schedule/diveSchedule'
 import {
   deliver,
   fetchSlotWeather,
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
 
   const subscription = data as StoredSubscription
   const slot = Math.ceil(Date.now() / SLOT_MS) * SLOT_MS
-  const weather = await fetchSlotWeather(req.nextUrl.origin, portForTime(slot).query)
+  const weather = await fetchSlotWeather(req.nextUrl.origin, slot)
   const result = await deliver(subscription, testMessage(slot, subscription.time_zone, weather))
 
   if (result === 'gone') {
