@@ -63,6 +63,10 @@ export interface DeepSeaCanvasProps {
   light?: UnderwaterLight | null
   /** ソナー。渡すと、海底は光ではなく、音が届いた所だけ見える */
   sonar?: (SonarState & { pointIndex: number }) | null
+  /** いまの水深（m）。潜っていないときは null */
+  depthM?: number | null
+  /** いまの沈む速さ（m/秒） */
+  sinkSpeed?: number
 }
 
 export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
@@ -100,26 +104,26 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
           <MarineSnow
             variant="near"
             progress={props.progress || 0}
-            descent={props.descent || 0}
             windSpeed={props.windSpeed || 0}
-            rainAmount={props.rainAmount || 0}
-            clouds={props.clouds || 0}
-            isSuspended={props.isSuspended}
-            resonancePulse={props.resonancePulse} // 🚨 追加：衝撃波を雪に伝える
+            resonancePulse={props.resonancePulse}
             lightLevel={lightLevel}
             lightColor={lightColor}
+            depthM={props.depthM ?? null}
+            sinkSpeed={props.sinkSpeed ?? 0}
+            windDeg={props.windDeg ?? 0}
+            viewAzimuth={props.moonAzimuth ?? 90}
           />
           <MarineSnow
             variant="far"
             progress={props.progress || 0}
-            descent={props.descent || 0}
             windSpeed={props.windSpeed || 0}
-            rainAmount={props.rainAmount || 0}
-            clouds={props.clouds || 0}
-            isSuspended={props.isSuspended}
-            resonancePulse={props.resonancePulse} // 🚨 追加：衝撃波を雪に伝える
+            resonancePulse={props.resonancePulse}
             lightLevel={lightLevel}
             lightColor={lightColor}
+            depthM={props.depthM ?? null}
+            sinkSpeed={props.sinkSpeed ?? 0}
+            windDeg={props.windDeg ?? 0}
+            viewAzimuth={props.moonAzimuth ?? 90}
           />
 
           {/* 海面の眺め。水面にいるあいだは水の中のものを覆い、潜ると水を抜けて消える */}

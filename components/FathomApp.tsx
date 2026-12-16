@@ -28,7 +28,7 @@ import {
   SCHEDULED_BREAK_MS,
   SCHEDULED_DIVE_MS,
   formatClockTime,
-  getNightlyDive, getScheduleState, isNightlyDive, scheduledDepth, sinkingDepth,
+  getNightlyDive, getScheduleState, isNightlyDive, scheduledDepth, sinkingDepth, sinkingSpeed,
   type ScheduleState,
 } from '@/lib/schedule/diveSchedule'
 import { useDiveSchedule } from '@/hooks/useDiveSchedule'
@@ -787,6 +787,10 @@ export function FathomApp() {
   const depthMeters = !hasDescended || scheduledWaiting ? null
     : fathomMode === 'scheduled' ? scheduledDepth(schedule)
     : sinkingDepth(elapsedMs, sea.seabedDepth, length.diveMs)
+  // いまの沈む速さ（m/秒）。雪は、この速さで上へ流れて見える（海底では 0）
+  const sinkSpeed = depthMeters == null || sessionPhase !== 'diving' ? 0
+    : fathomMode === 'scheduled' ? (schedule.phase === 'diving' ? sinkingSpeed(schedule.elapsedInPhase, schedule.seabedDepth) : 0)
+    : sinkingSpeed(elapsedMs, sea.seabedDepth, length.diveMs)
   // その点の、いまの月のふだんの海の色と植物プランクトンの量（人工衛星で測った 10 年平均）
   const colourMonth = new Date(sea.startsAt).getUTCMonth() + 1
   const colourKey = `${sea.port.name}|${sea.pointIndex}|${colourMonth}`
@@ -1217,6 +1221,8 @@ export function FathomApp() {
           light={honestLight}
           seaColour={seaColour}
           sonar={sonar}
+          depthM={depthMeters}
+          sinkSpeed={sinkSpeed}
         />
       </div>
 

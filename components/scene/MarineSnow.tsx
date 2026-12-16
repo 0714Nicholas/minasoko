@@ -4,35 +4,49 @@ import { useRef, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 
-export function MarineSnow({ 
-  variant = 'near', progress = 0, descent = 0, windSpeed = 0, rainAmount = 0, clouds = 0,
-  isSuspended = false, resonancePulse = 0, lightLevel = 1, lightColor = null,
+// 雪（マリンスノー）の動きは、本当のものだけで決める（docs/rules-draft.md「雪の動き」）。
+// - 上下：自分が沈むぶんだけ、雪は上へ流れて見える（1 画面単位 = 1 m）。海底に着けば止まる。
+//   雪そのものが沈む速さ（1 日に数十 m）は、目に見えない遅さなので入れない
+// - 横：水面の近くだけ、うねりで水が円を描いて動く。うねりの高さと周期は風の速さから
+//   （十分に育った海のうねり、Pierson–Moskowitz）。深さとともに弱まり、数十 m で消える
+// - 潮の流れは、まだ入れていない（データの利用条件を確かめている）
+const G = 9.81
+const WRAP = 20 // 雪を敷いている高さ（m）。この高さごとに、同じ雪がくり返し流れてくる
+
+export function MarineSnow({
+  variant = 'near', progress = 0, windSpeed = 0, windDeg = 0, viewAzimuth = 90,
+  resonancePulse = 0, lightLevel = 1, lightColor = null, depthM = null, sinkSpeed = 0,
 }: {
-  variant?: 'near' | 'far', progress?: number, descent?: number, windSpeed?: number, rainAmount?: number, clouds?: number,
-  isSuspended?: boolean, resonancePulse?: number,
+  variant?: 'near' | 'far', progress?: number,
+  /** 海面の風の速さ（m/秒）と、吹いてくる向き（度、北が 0） */
+  windSpeed?: number, windDeg?: number,
+  /** 見ている向き（度、北が 0） */
+  viewAzimuth?: number,
+  resonancePulse?: number,
   /** 正直な光の明るさ 0..1（lib/scene/light.ts）。雪は光を受けて見えるので、暗いところでは見えない */
   lightLevel?: number,
   /** 光の色（lib/scene/light.ts）。雪は、受けている光の色に見える */
   lightColor?: [number, number, number] | null,
+  /** いまの水深（m）。潜っていないときは null */
+  depthM?: number | null,
+  /** いまの沈む速さ（m/秒） */
+  sinkSpeed?: number,
 }) {
   const pointsRef = useRef<THREE.Points>(null)
-  const localTime = useRef(0) 
-  const timeScale = useRef(1.0) 
-  
   const prevPulse = useRef(resonancePulse)
   const blastForce = useRef(0)
-  
+  // 画面の上で動かしている水深。水深は 1 秒ごとにしか届かないので、そのあいだは沈む速さで進め、少しずつ合わせる
+  const shownDepth = useRef<number | null>(null)
+
   const count = variant === 'near' ? 350 : 1200
-  
+
   const [positions, randoms] = useMemo(() => {
     const pos = new Float32Array(count * 3)
     const rnd = new Float32Array(count * 3)
-    
     for (let i = 0; i < count; i++) {
-      pos[i * 3 + 0] = (Math.random() - 0.5) * 20 
-      pos[i * 3 + 1] = (Math.random() - 0.5) * 20 
+      pos[i * 3 + 0] = (Math.random() - 0.5) * 20
+      pos[i * 3 + 1] = (Math.random() - 0.5) * WRAP
       pos[i * 3 + 2] = variant === 'near' ? (Math.random() * 6 - 2) : (Math.random() * -15 - 3)
-      
       rnd[i * 3 + 0] = Math.random() * Math.PI * 2
       rnd[i * 3 + 1] = 0.2 + Math.random() * 0.8
       rnd[i * 3 + 2] = 0.5 + Math.random() * 1.5
@@ -42,38 +56,28 @@ export function MarineSnow({
 
   const shaderArgs = useMemo(() => ({
     uniforms: {
-      uTime: { value: 0 },
-      uDescent: { value: 0 },
       uOpacity: { value: variant === 'near' ? 0.6 : 0.3 },
       uColor: { value: new THREE.Color(0.85, 0.95, 1.0) },
-      uWind: { value: 0 },   
       uDepth: { value: 0 },
-      uBlast: { value: 0 }
+      uBlast: { value: 0 },
+      uRise: { value: 0 },
+      uSwell: { value: new THREE.Vector3(0, 0, 0) },
     },
     vertexShader: `
-      uniform float uTime;
-      uniform float uDescent;
-      uniform float uWind;
       uniform float uDepth;
       uniform float uBlast;
+      uniform float uRise;
+      uniform vec3 uSwell;
       attribute vec3 aRandom;
       varying float vAlpha;
 
       void main() {
         vec3 pos = position;
 
-        float fallSpeed = -0.15 * aRandom.y * (1.0 - uDepth * 0.6);
-        float diveSpeed = 5.0 * uDescent * aRandom.y;
-        
-        // 🚨 霜（Blast）の影響中は、雪も凍りついて動きが止まる
-        pos.y += uTime * (fallSpeed + diveSpeed) * (1.0 - uBlast);
-
-        float surfaceTurbulence = uWind * 0.08 * (1.0 - uDepth);
-        float baseSway = 0.4 * aRandom.z;
-        pos.x += sin(uTime * 0.3 * aRandom.y + aRandom.x) * (baseSway + surfaceTurbulence);
-        pos.z += cos(uTime * 0.2 * aRandom.y + aRandom.x) * (baseSway + surfaceTurbulence);
-
-        pos.y = mod(pos.y + 10.0, 20.0) - 10.0;
+        // 自分が沈んだぶんだけ上へ。うねりは、近くの雪がみな一緒に動く（波長が数十 m あるため）
+        pos.y += uRise;
+        pos += uSwell;
+        pos.y = mod(pos.y + ${WRAP / 2}.0, ${WRAP}.0) - ${WRAP / 2}.0;
 
         // 解放の瞬間、雪が少し外へ押しやられてクリアな視界を作る
         vec3 dirToCenter = normalize(pos);
@@ -82,20 +86,20 @@ export function MarineSnow({
         pos += dirToCenter * blastOffset;
 
         vec4 mvPosition = viewMatrix * modelMatrix * vec4(pos, 1.0);
-        
-        float distToCamera = -mvPosition.z; 
-        float focusDist = 4.5; 
-        float blur = abs(distToCamera - focusDist) * 0.25; 
-        
+
+        float distToCamera = -mvPosition.z;
+        float focusDist = 4.5;
+        float blur = abs(distToCamera - focusDist) * 0.25;
+
         float baseSize = 25.0 * aRandom.z * (1.0 - uDepth * 0.4);
         float pointSize = baseSize + (blur * 30.0);
-        
-        gl_PointSize = pointSize * (20.0 / distToCamera); 
+
+        gl_PointSize = pointSize * (20.0 / distToCamera);
         gl_Position = projectionMatrix * mvPosition;
 
         float energyConservation = 1.0 / (1.0 + blur * 2.0);
         float depthFade = 1.0 - smoothstep(12.0, 20.0, distToCamera);
-        
+
         // 吹き飛んだ粒子は透明になる
         float blastFade = 1.0 - smoothstep(0.0, 0.2, uBlast);
         vAlpha = energyConservation * depthFade * blastFade;
@@ -105,7 +109,7 @@ export function MarineSnow({
       uniform float uOpacity;
       uniform vec3 uColor;
       varying float vAlpha;
-      
+
       void main() {
         vec2 xy = gl_PointCoord.xy - vec2(0.5);
         float ll = dot(xy, xy);
@@ -115,33 +119,48 @@ export function MarineSnow({
 
         if (intensity < 0.001) discard;
 
-        vec3 color = uColor;
-        
-        gl_FragColor = vec4(color, (intensity + core) * vAlpha * uOpacity);
+        gl_FragColor = vec4(uColor, (intensity + core) * vAlpha * uOpacity);
       }
     `,
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending 
+    blending: THREE.AdditiveBlending,
   }), [variant])
 
   useFrame((_, delta) => {
-    const targetScale = isSuspended ? 0.1 : 1.0
-    timeScale.current = THREE.MathUtils.lerp(timeScale.current, targetScale, delta * 2.0)
-    localTime.current += delta * timeScale.current
-
     if (resonancePulse > prevPulse.current) {
-      blastForce.current = 1.0; 
-      prevPulse.current = resonancePulse;
+      blastForce.current = 1.0
+      prevPulse.current = resonancePulse
     }
-    // 🚨 7〜8秒の美しい修復時間
-    blastForce.current = THREE.MathUtils.lerp(blastForce.current, 0, delta * 0.45);
+    // 7〜8 秒で元に戻る
+    blastForce.current = THREE.MathUtils.lerp(blastForce.current, 0, delta * 0.45)
+
+    // 水深：沈む速さで進め、届いた水深へ少しずつ合わせる
+    if (depthM == null) {
+      shownDepth.current = null
+    } else {
+      if (shownDepth.current == null) shownDepth.current = depthM
+      shownDepth.current += sinkSpeed * Math.min(delta, 0.5)
+      shownDepth.current += (depthM - shownDepth.current) * Math.min(1, delta * 0.5)
+    }
+    const depth = Math.max(0, shownDepth.current ?? 0)
+
+    // うねり：有義波高 Hs = 0.21 U²/g、いちばん強い波の角振動数 ω = 0.877 g/U（Pierson–Moskowitz）。
+    // 水の粒は、深さ z で半径 (Hs/2)·e^(−kz) の円を描く（k = ω²/g、深い海の波）
+    const u = Math.min(30, Math.max(0.5, windSpeed))
+    const hs = 0.21 * u * u / G
+    const omega = 0.877 * G / u
+    const k = omega * omega / G
+    const radius = (hs / 2) * Math.exp(-k * depth)
+    const phase = omega * (performance.now() / 1000)
+    // 波は、風が吹いていく向きへ進む。画面の右は見ている向き +90°、奥は見ている向き
+    const toward = (windDeg + 180 - viewAzimuth) * Math.PI / 180
+    const along = radius * Math.cos(phase)
 
     if (pointsRef.current) {
       const mat = pointsRef.current.material as THREE.ShaderMaterial
-      mat.uniforms.uTime.value = localTime.current
-      mat.uniforms.uDescent.value = THREE.MathUtils.lerp(mat.uniforms.uDescent.value, descent, 0.1)
-      mat.uniforms.uWind.value = THREE.MathUtils.lerp(mat.uniforms.uWind.value, windSpeed, 0.05)
+      mat.uniforms.uRise.value = depth % WRAP
+      ;(mat.uniforms.uSwell.value as THREE.Vector3).set(along * Math.sin(toward), radius * Math.sin(phase), -along * Math.cos(toward))
       mat.uniforms.uDepth.value = THREE.MathUtils.lerp(mat.uniforms.uDepth.value, progress, 0.05)
       mat.uniforms.uBlast.value = blastForce.current
       mat.uniforms.uOpacity.value = (variant === 'near' ? 0.6 : 0.3) * lightLevel

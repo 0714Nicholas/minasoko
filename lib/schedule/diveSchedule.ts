@@ -50,6 +50,15 @@ export function sinkingDepth(elapsedMs: number, seabedDepth: number, diveMs: num
   return speed * cruise + speed * (s - (s * s) / (2 * LANDING_MS))
 }
 
+/** いまの沈む速さ（m/秒）。sinkingDepth を時間で微分したもの。海底に着いたら 0 */
+export function sinkingSpeed(elapsedMs: number, seabedDepth: number, diveMs: number = SCHEDULED_DIVE_MS): number {
+  if (elapsedMs < 0 || elapsedMs >= diveMs) return 0
+  const cruise = diveMs - LANDING_MS
+  const speed = seabedDepth / (cruise + LANDING_MS / 2) // m/ms
+  const v = elapsedMs <= cruise ? speed : speed * (1 - (elapsedMs - cruise) / LANDING_MS)
+  return v * 1000
+}
+
 // 海は潜航ごとに、潜り始める時刻の月で決まる（lib/schedule/moonSea.ts）
 
 function pick(sea: ReturnType<typeof seaForDive>) {
