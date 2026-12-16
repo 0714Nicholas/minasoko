@@ -259,6 +259,8 @@ const hudStyles = `
   /* 仲間の部屋 */
   .room-badge { display: inline-block; margin-bottom: 8px; padding: 2px 14px; border: 1px solid rgba(143, 216, 255, 0.35); border-radius: 999px; font-size: 11px; letter-spacing: 0.24em; color: rgba(190, 232, 255, 0.92); }
   .landing-links { display: flex; justify-content: center; flex-wrap: wrap; column-gap: 22px; }
+  .data-credit { margin: 12px 0 0; font-size: 10px; letter-spacing: 0.04em; color: rgba(255, 255, 255, 0.58); text-shadow: 0 0 6px rgba(2, 5, 10, 0.9); }
+  .data-credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
   .invite-note { margin-top: 8px; max-width: 320px; font-size: 11px; line-height: 1.6; text-align: center; color: rgba(143, 216, 255, 0.9); word-break: break-all; }
   .sea-caption-main { font-size: 18px; line-height: 1.6; color: rgba(255, 255, 255, 0.95); }
   .sea-caption-sub { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 1.4em; margin-top: 2px; font-size: 12px; color: rgba(255, 255, 255, 0.68); }
@@ -366,6 +368,7 @@ const hudStyles = `
     .sea-caption-main { font-size: 15px; }
     .sea-landing .descend-beacon { margin: 10px 0 8px; padding: 10px 36px; }
     .sea-landing .landing-link { margin-top: 4px; }
+    .data-credit { margin-top: 6px; }
   }
 
   /* 横向きの短い画面では、操作を左右の2列に分ける */
@@ -582,6 +585,12 @@ function ScheduledDiveStage({ schedule, sea, windowSlotRef, othersDiving, others
         <button type="button" className="hud-btn landing-link" onClick={onSolo} disabled={isLeaving}>
           <span className="font-mincho">ひとりで潜る（まず10分・瞑想・集中・睡眠）</span>
         </button>
+        {/* 天気の出典（OpenWeather の利用条件で、見える場所に出すことが求められている） */}
+        <p className="data-credit">
+          Weather data © <a href="https://openweathermap.org/" target="_blank" rel="noopener noreferrer">OpenWeather</a>
+          {' · '}
+          <a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener noreferrer">ODbL</a>
+        </p>
       </div>
     </div>
   )
