@@ -5,7 +5,11 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { FINE_KM, FINE_SIZE } from '@/lib/scene/offshoreData'
 import { lastPingAt, SOUND_SPEED, type SonarState } from '@/lib/scene/sonar'
-import { seabedSlug } from './Seabed'
+
+// 海の名前から、ファイルの名前（public/seabed/fine/<slug>.bin）を作る
+export function seabedSlug(name: string) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+}
 
 // ソナーで知る海底（docs/rules-draft.md「海底（音で知る）」）。
 // 深い海の底は光では見えない。音を出すたびに、音が届いて跳ね返ってきた所だけ、

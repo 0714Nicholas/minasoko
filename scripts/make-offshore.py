@@ -15,8 +15,6 @@
           候補点のまわり（南北・東西とも候補点の端から 0.15 度の余白）を Bathymetry / ASCII で切り出したもの。
 
 出力:
-    public/seabed/<slug>.bin  384×384 の 16 ビット（リトルエンディアン、北の行から、西から東へ）。
-                              値は水深（m）。陸は 0
     public/seabed/fine/<slug>.bin  候補点ごとの、まわり 24 km 四方の細かい海底（ソナーで知る海底）。
                               49×49 の 16 ビット（リトルエンディアン、北の行から、西から東へ、500 m ごと）を、
                               候補点の順に並べたもの。値は水深（m）。陸とデータのない所は 0。真ん中は候補点の水深
@@ -234,9 +232,6 @@ def main():
         point_depth = np.round(-data[r, c]).astype(int)
         if (point_depth <= 0).any():
             sys.exit(f'{name} の候補点に、海でない所がある')
-        depth = np.minimum(resample(data, SIZE), 0.0)
-        meters = np.clip(np.round(-np.nan_to_num(depth, nan=0.0)), 0, 65535).astype('<u2')
-        (out_dir / f'{slug(name)}.bin').write_bytes(meters.tobytes())
         fine = fine_patches(data, box, plat, plon, point_depth)
         (fine_dir / f'{slug(name)}.bin').write_bytes(fine.tobytes())
         missing = float((fine == 0).mean())
@@ -252,14 +247,14 @@ def main():
 
     lines = [
         '// scripts/make-offshore.py が作るファイル。手で書き換えない',
-        '// 目印の港ごとの、沖の公海で潜る点の候補（緯度・経度を交互に並べたもの）と、海底データ（public/seabed/<slug>.bin）の範囲。',
+        '// 目印の港ごとの、沖の公海で潜る点の候補（緯度・経度を交互に並べたもの）と、海底データ（GEBCO）を切り出した範囲。',
         '// 公海：Flanders Marine Institute (2024). Maritime Boundaries Geodatabase: High Seas, version 2. doi: 10.14284/696（CC BY 4.0）',
         '// 海底：GEBCO Compilation Group (2026) GEBCO 2026 Grid (doi: 10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa)',
         '',
         'export type OffshoreSea = {',
         '  /** 港からいちばん近い公海の点 [緯度, 経度] */',
         '  nearest: [number, number]',
-        '  /** public/seabed/<slug>.bin が覆う範囲（度） */',
+        '  /** 海底データ（GEBCO）を切り出した範囲（度） */',
         '  box: { north: number; south: number; west: number; east: number }',
         '  /** 潜る点の候補。[緯度, 経度, 緯度, 経度, …] */',
         '  points: number[]',
