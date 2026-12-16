@@ -1,12 +1,12 @@
 // scripts/make-offshore.py が作るファイル。手で書き換えない
-// 目印の港ごとの、沖の公海で潜る点の候補（緯度・経度を交互に並べたもの）と、海底データ（public/seabed/<slug>.bin）の範囲。
+// 目印の港ごとの、沖の公海で潜る点の候補（緯度・経度を交互に並べたもの）と、海底データ（GEBCO）を切り出した範囲。
 // 公海：Flanders Marine Institute (2024). Maritime Boundaries Geodatabase: High Seas, version 2. doi: 10.14284/696（CC BY 4.0）
 // 海底：GEBCO Compilation Group (2026) GEBCO 2026 Grid (doi: 10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa)
 
 export type OffshoreSea = {
   /** 港からいちばん近い公海の点 [緯度, 経度] */
   nearest: [number, number]
-  /** public/seabed/<slug>.bin が覆う範囲（度） */
+  /** 海底データ（GEBCO）を切り出した範囲（度） */
   box: { north: number; south: number; west: number; east: number }
   /** 潜る点の候補。[緯度, 経度, 緯度, 経度, …] */
   points: number[]

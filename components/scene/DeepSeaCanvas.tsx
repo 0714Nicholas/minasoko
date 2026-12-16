@@ -8,7 +8,6 @@ import { MarineSnow } from './MarineSnow'
 import { ResonanceHeatmap } from './ResonanceHeatmap'
 import { CompanionLights } from './CompanionLights'
 import { SurfaceLight } from './SurfaceLight'
-import { Seabed } from './Seabed'
 import { SoundBubbles } from './SoundVisuals'
 import { SonarSeabed } from './SonarSeabed'
 import type { UnderwaterLight } from '@/lib/scene/light'
@@ -29,8 +28,6 @@ export interface DeepSeaCanvasProps {
   resonancePulse?: number
   resonanceEnergy?: number
   heatmapPulse?: any
-  tuningValue?: number
-  isTuning?: boolean
   /** 一緒に潜っている（または水面で待っている）自分以外の人数 */
   companionCount?: number
   /** 浮上直前の 0..1（最後の 1 分で 0 → 1） */
@@ -58,15 +55,13 @@ export interface DeepSeaCanvasProps {
   moonAzimuth?: number
   moonIllumination?: number
   moonSide?: number
-  /** いま潜っている海の名前（ports.ts の name）。その海の海底を敷く */
+  /** いま潜っている海の名前（ports.ts の name）。その海の海底をソナーで知る */
   seaName?: string | null
-  /** 潜っている点（沖の公海）。海底は、この点を真ん中にして敷く */
-  seaPoint?: { lat: number; lon: number } | null
   /** その海のふだんの色と植物プランクトンの量（lib/scene/seaColour.ts）。海面の色と、灯りの色に使う */
   seaColour?: SeaColour | null
-  /** 正直な光（みんなで潜るとき）。渡すと、光を受けて見えるものは、この明るさでしか見えない */
+  /** 正直な光。渡すと、光を受けて見えるものは、この明るさでしか見えない */
   light?: UnderwaterLight | null
-  /** ソナー（みんなで潜るとき）。渡すと、海底は光ではなく、音が届いた所だけ見える */
+  /** ソナー。渡すと、海底は光ではなく、音が届いた所だけ見える */
   sonar?: (SonarState & { pointIndex: number }) | null
 }
 
@@ -93,17 +88,10 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             light={props.light}
           />
 
-          {/* その海のほんとうの海底。みんなで潜るときはソナーで知り、ひとりで潜るときは潜航の後半に霧の奥から浮かぶ */}
+          {/* その海のほんとうの海底。光ではなく、ソナーの音が届いた所だけ見える */}
           {props.sonar && props.seaName ? (
             <SonarSeabed seaName={props.seaName} pointIndex={props.sonar.pointIndex} sonar={props.sonar} />
           ) : null}
-          {props.sonar ? null : <Seabed
-            seaName={props.seaName}
-            seaPoint={props.seaPoint}
-            progress={props.progress || 0}
-            outro={props.surfaceOutro || 0}
-            sunAltitude={props.sunAltitude}
-          />}
 
           {/* 泡の音には、泡が見える（光を受けて見えるものなので、暗いところでは見えない）。音そのものに色は付けない */}
           <SoundBubbles lightLevel={lightLevel} lightColor={lightColor} />

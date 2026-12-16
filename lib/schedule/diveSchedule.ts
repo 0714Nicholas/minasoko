@@ -38,11 +38,12 @@ export function scheduledDepth(state: ScheduleState): number {
   return state.phase === 'diving' ? sinkingDepth(state.elapsedInPhase, state.seabedDepth) : state.here.seabedDepth
 }
 
-// 沈み方：24 分は同じ速さで沈み、最後の 1 分で速さを 0 まで落として、25 分ちょうどで海底に着く
+// 沈み方：同じ速さで沈み、最後の 1 分で速さを 0 まで落として、ちょうど diveMs で海底に着く
+// （みんなで潜るときは 25 分。ひとりで潜るときは、選んだ長さ）
 const LANDING_MS = 60 * 1000
-export function sinkingDepth(elapsedMs: number, seabedDepth: number): number {
-  const t = Math.max(0, Math.min(SCHEDULED_DIVE_MS, elapsedMs))
-  const cruise = SCHEDULED_DIVE_MS - LANDING_MS
+export function sinkingDepth(elapsedMs: number, seabedDepth: number, diveMs: number = SCHEDULED_DIVE_MS): number {
+  const t = Math.max(0, Math.min(diveMs, elapsedMs))
+  const cruise = diveMs - LANDING_MS
   const speed = seabedDepth / (cruise + LANDING_MS / 2) // m/ms
   if (t <= cruise) return speed * t
   const s = t - cruise

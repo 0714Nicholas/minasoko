@@ -233,7 +233,7 @@ const wrap = (deg: number) => ((deg + 540) % 360) - 180
 
 export function SurfaceView({
   windSpeed = 0, clouds = 0, rainAmount = 0, snowAmount = 0, fog = 0, sunAltitude = 0, sunAzimuth = 180, seaReady = false,
-  isTuning = false, divePulse = 0, surfacePulse = 0, windDeg = 0,
+  divePulse = 0, surfacePulse = 0, windDeg = 0,
   moonAltitude = -90, moonAzimuth = 90, moonIllumination = 0, moonSide = 1, atSurface = true, seaColour = null,
 }: DeepSeaCanvasProps) {
   const meshRef = useRef<THREE.Mesh>(null)
@@ -308,7 +308,7 @@ export function SurfaceView({
     ease('uDay', clamp01((sky.horizonLevel - 0.3) / 0.6), speed)
     ease('uColour', sky.colour, speed)
     ease('uStars', clamp01((0.45 - sky.horizonLevel) / 0.15) * (1 - clouds / 100), speed)
-    ease('uReady', seaReady && !isTuning ? 1 : 0, 1.3)
+    ease('uReady', seaReady ? 1 : 0, 1.3)
     u.uAspect.value = aspect
     u.uTanHalf.value = tanHalf
     u.uHorizon.value = HORIZON_NDC
