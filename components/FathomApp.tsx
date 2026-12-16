@@ -261,6 +261,8 @@ const hudStyles = `
   .landing-links { display: flex; justify-content: center; flex-wrap: wrap; column-gap: 22px; }
   .data-credit { margin: 12px 0 0; font-size: 10px; letter-spacing: 0.04em; color: rgba(255, 255, 255, 0.58); text-shadow: 0 0 6px rgba(2, 5, 10, 0.9); }
   .data-credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+  /* 狭い画面では、出典ごとに行を分ける（途中で折り返さない） */
+  .data-credit span { white-space: nowrap; }
   .invite-note { margin-top: 8px; max-width: 320px; font-size: 11px; line-height: 1.6; text-align: center; color: rgba(143, 216, 255, 0.9); word-break: break-all; }
   .sea-caption-main { font-size: 18px; line-height: 1.6; color: rgba(255, 255, 255, 0.95); }
   .sea-caption-sub { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 1.4em; margin-top: 2px; font-size: 12px; color: rgba(255, 255, 255, 0.68); }
@@ -587,9 +589,14 @@ function ScheduledDiveStage({ schedule, sea, windowSlotRef, othersDiving, others
         </button>
         {/* 天気の出典（OpenWeather の利用条件で、見える場所に出すことが求められている） */}
         <p className="data-credit">
-          Weather data © <a href="https://openweathermap.org/" target="_blank" rel="noopener noreferrer">OpenWeather</a>
+          <span>
+            Weather data © <a href="https://openweathermap.org/" target="_blank" rel="noopener noreferrer">OpenWeather</a>
+            {' · '}
+            <a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener noreferrer">ODbL</a>
+          </span>
+          {/* 海底の出典（GEBCO の利用条件で、出典を示すことが求められている） */}
           {' · '}
-          <a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener noreferrer">ODbL</a>
+          <span>Seabed: <a href="https://www.gebco.net/" target="_blank" rel="noopener noreferrer">GEBCO 2026 Grid</a></span>
         </p>
       </div>
     </div>
@@ -1413,6 +1420,7 @@ export function FathomApp() {
           moonIllumination={moon?.illumination ?? 0}
           moonSide={moonSide}
           surfacePulse={surfacePulse}
+          seaName={currentPortName}
         />
       </div>
 

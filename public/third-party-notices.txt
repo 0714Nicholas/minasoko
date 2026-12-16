@@ -28,3 +28,15 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 == Weather data ==
 Weather data (c) OpenWeather (https://openweathermap.org/), licensed under the Open Database License (ODbL): https://opendatacommons.org/licenses/odbl/
+
+== Seabed (bathymetry) ==
+GEBCO Compilation Group (2026) GEBCO 2026 Grid (doi: 10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa)
+(the form of attribution given in section 6.0 of the GEBCO Grid documentation)
+https://www.gebco.net/
+Used in: public/seabed/*.bin (made with scripts/make-seabed.py).
+For each sea, an area about 220 km across around the place in lib/scene/ports.ts was
+cut out with the GEBCO Grid Subsetting App (https://download.gebco.net/), averaged down
+to 256 x 256 points, and land was set to 0 m.
+The GEBCO Grid is used here only as scenery. It is not to be used for navigation or
+for any purpose relating to safety at sea. This app is not endorsed by GEBCO, the IHO
+or the IOC.
