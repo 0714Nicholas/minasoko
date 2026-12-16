@@ -56,6 +56,16 @@ function moonCoords(d: number) {
   return { ra: rightAscension(l, b), dec: declination(l, b), dist: 385001 - 20905 * Math.cos(m) }
 }
 
+/** 月の出・月の入りとみなす高さ（度）。SunCalc と同じ値 */
+export const RISE_ALTITUDE = 0.133
+
+/** 場所によらない月の位置：赤経・赤緯（ラジアン）と、経度 0 の恒星時（ラジアン）。高さは moonState と同じ式で出せる */
+export function moonEquatorial(ms: number): { ra: number; dec: number; sidereal: number } {
+  const d = toDays(ms)
+  const moon = moonCoords(d)
+  return { ra: moon.ra, dec: moon.dec, sidereal: siderealTime(d, 0) }
+}
+
 export type MoonState = {
   /** 高度（度）。マイナスなら地平線の下 */
   altitude: number

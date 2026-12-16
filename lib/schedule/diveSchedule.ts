@@ -1,4 +1,5 @@
-import { PORTS, type FathomPort } from '@/lib/scene/ports'
+import type { FathomPort } from '@/lib/scene/ports'
+import { seaForDive } from '@/lib/schedule/moonSea'
 
 // 定時潜航：毎時 :00 と :30 に全員で潜り始める（25 分潜航 + 5 分浮上）。
 // 全員が同じ時計から計算するので、同期のためのサーバーは要らない。
@@ -17,16 +18,13 @@ export type ScheduleState = {
   remainingInPhase: number
   /** 潜航中ならその潜航の開始時刻、浮上中なら次の潜航の開始時刻 */
   diveStartsAt: number
-  /** diveStartsAt の潜航で潜る海（1 時間ごとに全員共通） */
+  /** diveStartsAt の潜航で潜る海（目印の港）。全員共通 */
   port: FathomPort
+  /** その潜航で潜る点（沖の公海） */
+  point: { lat: number; lon: number }
 }
 
-// 1 時間ごとに海を変える。7 は 25 と互いに素なので、25 時間で全部の海を一巡する
-export function portForTime(ms: number): FathomPort {
-  const hour = Math.floor(ms / HOUR_MS)
-  const index = ((hour * 7) % PORTS.length + PORTS.length) % PORTS.length
-  return PORTS[index]
-}
+// 海は潜航ごとに、潜り始める時刻の月で決まる（lib/schedule/moonSea.ts）
 
 export function getScheduleState(now: number = Date.now()): ScheduleState {
   const slotStart = Math.floor(now / SLOT_MS) * SLOT_MS
@@ -38,7 +36,8 @@ export function getScheduleState(now: number = Date.now()): ScheduleState {
       elapsedInPhase: t,
       remainingInPhase: SCHEDULED_DIVE_MS - t,
       diveStartsAt: slotStart,
-      port: portForTime(slotStart),
+      port: seaForDive(slotStart).port,
+      point: seaForDive(slotStart).point,
     }
   }
 
@@ -48,13 +47,14 @@ export function getScheduleState(now: number = Date.now()): ScheduleState {
     elapsedInPhase: t - SCHEDULED_DIVE_MS,
     remainingInPhase: SLOT_MS - t,
     diveStartsAt: nextDive,
-    port: portForTime(nextDive),
+    port: seaForDive(nextDive).port,
+    point: seaForDive(nextDive).point,
   }
 }
 
 // みんなの潜航：毎晩 1 回だけを「みんなで集まる時刻」にする。
 // 1 日 48 回のどこに来てもよいと、人が少ないうちは誰とも重ならないため。
-// 同じ時刻でも日ごとに海が変わる（24 時間で 18 ずつ進み、25 と互いに素なので 25 夜で一巡する）
+// 海は、その晩の 22 時に月の出がいちばん近い海になる（同じ海が続く夜もある）
 // 時刻を変えるときは、この数字（日本時間、9〜23）だけを変える
 export const NIGHTLY_HOUR_JST = 22
 const NIGHTLY_START_UTC_MS = (NIGHTLY_HOUR_JST - 9) * HOUR_MS
@@ -65,6 +65,7 @@ export type NightlyDive = {
   phase: 'before' | 'gathering' | 'diving'
   startsAt: number
   port: FathomPort
+  point: { lat: number; lon: number }
 }
 
 export function isNightlyDive(diveStartsAt: number): boolean {
@@ -75,7 +76,8 @@ export function getNightlyDive(now: number = Date.now()): NightlyDive {
   const today = Math.floor(now / DAY_MS) * DAY_MS + NIGHTLY_START_UTC_MS
   const startsAt = now < today + SCHEDULED_DIVE_MS ? today : today + DAY_MS
   const phase = now >= startsAt ? 'diving' : startsAt - now <= SCHEDULED_BREAK_MS ? 'gathering' : 'before'
-  return { phase, startsAt, port: portForTime(startsAt) }
+  const sea = seaForDive(startsAt)
+  return { phase, startsAt, port: sea.port, point: sea.point }
 }
 
 export function formatClockTime(ms: number): string {

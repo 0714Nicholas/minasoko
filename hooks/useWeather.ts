@@ -18,13 +18,17 @@ export type WeatherState = {
   description: string | null
 }
 
-export function useWeather(city: string) {
+/**
+ * その海の天気。point があれば、その点（沖の公海）の天気を取る。city は表示用の名前になる。
+ * point がなければ、city の町の天気を取る（かつての座標から潜るとき）
+ */
+export function useWeather(city: string, point?: { lat: number; lon: number } | null) {
   const [data, setData] = useState<WeatherState | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!city.trim()) return
+    if (!city.trim() && !point) return
 
     const controller = new AbortController()
 
@@ -33,7 +37,10 @@ export function useWeather(city: string) {
       setError(null)
 
       try {
-        const res = await fetch(`/api/weather?city=${encodeURIComponent(city)}`, {
+        const url = point
+          ? `/api/weather?lat=${point.lat}&lon=${point.lon}&name=${encodeURIComponent(city)}`
+          : `/api/weather?city=${encodeURIComponent(city)}`
+        const res = await fetch(url, {
           signal: controller.signal,
         })
 
@@ -56,7 +63,7 @@ export function useWeather(city: string) {
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [city])
+  }, [city, point?.lat, point?.lon])
 
   return { data, loading, error }
 }

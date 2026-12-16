@@ -1,8 +1,9 @@
+// 目印の港。世界の果てにあり、沖に公海がある 24 の港（docs/rules-draft.md「海の決め方」）
 export type FathomPort = {
     name: string
     query: string
     label: string
-    /** 緯度・経度。ソナーに、日本から見た方角と距離で映すのに使う（天気 API の位置と同じ） */
+    /** 港の緯度・経度。目印として、ソナーに日本から見た方角と距離で映す。潜るのはこの沖の公海（offshoreData.ts） */
     lat: number
     lon: number
   }
@@ -12,10 +13,11 @@ export type FathomPort = {
     { name: 'Svalbard', query: 'Svalbard, NO', label: '北極圏 / スヴァールバル', lat: 78.75, lon: 20.35 },
     { name: 'Nuuk', query: 'Nuuk, GL', label: 'グリーンランド / ヌーク', lat: 64.18, lon: -51.74 },
     { name: 'Utqiagvik', query: 'Utqiagvik, US', label: 'アラスカ最北 / ウトキアグヴィク', lat: 71.29, lon: -156.79 },
-    // 暖かい海が少なかったので、似た北極圏の海（トロムソ・イカルイト）と入れ替えた。
-    // 毎時・毎晩の海は並び順で決まるため、同じ位置に置いて、ほかの海の日程は変えていない
+    // 暖かい海が少なかったので、似た北極圏の海（トロムソ・イカルイト）と入れ替えた
     { name: 'Galapagos', query: 'Puerto Ayora, EC', label: '赤道の太平洋 / ガラパゴス諸島', lat: -0.75, lon: -90.31 },
     { name: 'Rodrigues', query: 'Port Mathurin, MU', label: 'インド洋の孤島 / ロドリゲス島', lat: -19.68, lon: 63.42 },
+    // インド洋の東（東経 64〜123 度）に、月の出の海がない時間が残っていたので足した
+    { name: 'Cocos Islands', query: 'West Island, CC', label: 'インド洋の環礁 / ココス諸島', lat: -12.19, lon: 96.83 },
     
     // 絶海の孤島
     { name: 'Tristan da Cunha', query: 'Edinburgh of the Seven Seas, SH', label: '世界一孤立した島 / トリスタン・ダ・クーニャ', lat: -37.07, lon: -12.31 },
@@ -33,9 +35,6 @@ export type FathomPort = {
     
     // 荒涼たる大地
     { name: 'Petropavlovsk', query: 'Petropavlovsk-Kamchatsky, RU', label: 'カムチャツカ半島 / ペトロパブロフスク', lat: 53.02, lon: 158.65 },
-    // レイキャビク（首都で、近くにフェロー諸島がある）の代わりに、南シナ海の入り江へ
-    { name: 'El Nido', query: 'El Nido, PH', label: 'パラワン島 / エルニド', lat: 11.18, lon: 119.39 },
-    { name: 'Churchill', query: 'Churchill, CA', label: 'ハドソン湾 / チャーチル', lat: 58.77, lon: -94.17 },
     { name: 'Vardo', query: 'Vardo, NO', label: 'バレンツ海 / ヴァルドー', lat: 70.33, lon: 30.96 },
     { name: 'Socotra', query: 'Hadibu, YE', label: 'インド洋の秘境 / ソコトラ島', lat: 12.65, lon: 54.02 },
     
