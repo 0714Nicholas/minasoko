@@ -19,6 +19,7 @@ import { useFathomMemory } from '@/hooks/useFathomMemory'
 import { PORTS } from '@/lib/scene/ports'
 import { nearestOffshorePoint } from '@/lib/schedule/moonSea'
 import { underwaterLight } from '@/lib/scene/light'
+import { loadSeaColour, type SeaColour } from '@/lib/scene/seaColour'
 import { pingIntervalMs } from '@/lib/scene/sonar'
 import { SONAR_CSS, SonarScope, bearingFromJapan, portsByBearing } from '@/components/SonarScope'
 import { createRoomId, readRoomFromUrl, roomChannelId, roomInviteUrl, writeRoomToUrl } from '@/lib/room'
@@ -618,6 +619,9 @@ function ScheduledDiveStage({ schedule, sea, othersDiving, othersWaiting, notify
             {' '}
             (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>)
           </span>
+          {/* 海の色の出典（ESA Ocean Colour CCI） */}
+          {' · '}
+          <span>Ocean colour: <a href="https://climate.esa.int/en/projects/ocean-colour/" target="_blank" rel="noopener noreferrer">ESA OC-CCI v6.0</a></span>
         </p>
       </div>
     </div>
@@ -975,14 +979,26 @@ export function FathomApp() {
   const surfaceOutro = 0
   // いま居る海の、いまの水深（m）。定時潜航で潜っている人だけ
   const depthMeters = fathomMode === 'scheduled' && hasDescended && !scheduledWaiting ? scheduledDepth(schedule) : null
-  // 正直な光：その点の空と、いまの水深だけで決まる（みんなで潜っているときだけ）
+  // その点の、いまの月のふだんの海の色と植物プランクトンの量（人工衛星で測った 10 年平均）。みんなで潜る海だけ
+  const colourMonth = new Date(scheduledSea.startsAt).getUTCMonth() + 1
+  const colourKey = scheduleActive ? `${scheduledSea.port.name}|${scheduledSea.pointIndex}|${colourMonth}` : null
+  const [seaColour, setSeaColour] = useState<SeaColour | null>(null)
+  useEffect(() => {
+    setSeaColour(null)
+    if (!colourKey) return
+    const [name, index, month] = colourKey.split('|')
+    let alive = true
+    void loadSeaColour(name, Number(index), Number(month)).then((c) => { if (alive) setSeaColour(c) })
+    return () => { alive = false }
+  }, [colourKey])
+  // 正直な光：その点の空と、いまの水深と、その海の植物プランクトンの量で決まる（みんなで潜っているときだけ）
   const honestLight = depthMeters != null && data
     ? underwaterLight({
       sunAltitude,
       moonAltitude: moon?.altitude ?? -90,
       moonIllumination: moon?.illumination ?? 0,
       clouds,
-    }, depthMeters)
+    }, depthMeters, seaColour?.chlorophyll)
     : null
   // ソナー：その潜航の始まりから一定の間隔で音を出す（同じ潜航の人は全員同じ時刻）
   const [pingMs] = useState(() => pingIntervalMs())
@@ -1484,6 +1500,7 @@ export function FathomApp() {
           seaName={currentPortName}
           seaPoint={divePoint}
           light={honestLight}
+          seaColour={seaColour}
           sonar={sonar}
         />
       </div>

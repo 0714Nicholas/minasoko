@@ -3,6 +3,7 @@
 import { Suspense } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { SurfaceView } from './SurfaceView'
+import type { SeaColour } from '@/lib/scene/seaColour'
 import { MarineSnow } from './MarineSnow'
 import { ResonanceHeatmap } from './ResonanceHeatmap'
 import { CompanionLights } from './CompanionLights'
@@ -61,6 +62,8 @@ export interface DeepSeaCanvasProps {
   seaName?: string | null
   /** 潜っている点（沖の公海）。海底は、この点を真ん中にして敷く */
   seaPoint?: { lat: number; lon: number } | null
+  /** その海のふだんの色と植物プランクトンの量（lib/scene/seaColour.ts）。海面の色と、灯りの色に使う */
+  seaColour?: SeaColour | null
   /** 正直な光（みんなで潜るとき）。渡すと、光を受けて見えるものは、この明るさでしか見えない */
   light?: UnderwaterLight | null
   /** ソナー（みんなで潜るとき）。渡すと、海底は光ではなく、音が届いた所だけ見える */
@@ -134,7 +137,7 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
           {/* 海面の眺め。水面にいるあいだは水の中のものを覆い、潜ると水を抜けて消える */}
           <SurfaceView {...props} />
 
-          <CompanionLights count={props.companionCount || 0} inWater={!props.atSurface} />
+          <CompanionLights count={props.companionCount || 0} inWater={!props.atSurface} chlorophyll={props.seaColour?.chlorophyll} />
 
           <ResonanceHeatmap
             latestPulse={props.heatmapPulse}

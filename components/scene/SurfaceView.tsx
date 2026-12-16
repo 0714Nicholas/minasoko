@@ -10,6 +10,7 @@ import type { DeepSeaCanvasProps } from './DeepSeaCanvas'
 // - 見ている向きは、月の方角（潜る海は月の出で決まるので、潜航の始まりには月が水平線のそばにある）
 // - 空の色は物理で出す（lib/scene/sky.ts）。太陽と月は、本当の高さ・方角・大きさ（直径およそ 0.5°）
 // - 風 → 波と白波、雲 → 空、雨・雪 → 降るもの、視程 → 霧。取得した天気にないもの（雷など）は描かない
+// - 海そのものの色は、その海で人工衛星が測った、海から出てくる光の割合（Rrs）× 降りそそぐ光（lib/scene/sky.ts）
 // - 暗いと、人の目には色が見えない（色の見え方 uColour）
 // 潜ると、水面を抜けて水の中へ入り、そのあとは消える（水の中の景色は、正直な光の決まりで見える）
 
@@ -39,7 +40,7 @@ const fragmentShader = `
   uniform float uClouds;
   uniform float uFog;
   uniform float uReady;
-  uniform float uWarm;
+  uniform vec3 uSeaBody; // 海そのものの色（物理で出した、目に見える色）
   uniform float uDay;     // 地平線のあたりの明るさから決めた、昼らしさ 0..1
   uniform float uColour;  // 目が色を感じられる割合 0..1
   uniform float uStars;   // 星が見える割合
@@ -136,8 +137,8 @@ const fragmentShader = `
       float fres = mix(0.22, 0.92, pow(clamp(1.0 - h * 2.4, 0.0, 1.0), 2.2));
       // 海面に映る空（波の向きで、映る高さが変わる）
       vec3 refl = skyAt(p.x, 0.02 + facing * 0.35);
-      // 海そのものの色（いまは目安。海の色のデータで置き換える）
-      vec3 body = mix(mix(vec3(0.022, 0.072, 0.118), vec3(0.018, 0.098, 0.112), uWarm), mix(vec3(0.030, 0.150, 0.215), vec3(0.020, 0.245, 0.255), uWarm), day) * mix(0.2, 1.0, day);
+      // 海そのものの色（その海で測った色 × 降りそそぐ光）
+      vec3 body = uSeaBody;
       col = mix(body, refl, clamp(fres * (0.45 + facing * 0.65), 0.0, 1.0));
       col += body * smoothstep(0.55, 0.95, h0) * 0.8 * amp;
       // 海面に伸びる太陽と月の光の道（雲があれば弱い）
@@ -232,12 +233,13 @@ const wrap = (deg: number) => ((deg + 540) % 360) - 180
 
 export function SurfaceView({
   windSpeed = 0, clouds = 0, rainAmount = 0, snowAmount = 0, fog = 0, sunAltitude = 0, sunAzimuth = 180, seaReady = false,
-  isTuning = false, divePulse = 0, surfacePulse = 0, windDeg = 0, temp = 15,
-  moonAltitude = -90, moonAzimuth = 90, moonIllumination = 0, moonSide = 1, atSurface = true,
+  isTuning = false, divePulse = 0, surfacePulse = 0, windDeg = 0,
+  moonAltitude = -90, moonAzimuth = 90, moonIllumination = 0, moonSide = 1, atSurface = true, seaColour = null,
 }: DeepSeaCanvasProps) {
   const meshRef = useRef<THREE.Mesh>(null)
   const seen = useRef({ dive: divePulse, surface: surfacePulse })
   const moment = useRef<{ kind: 'dive' | 'surface', start: number } | null>(null)
+  const started = useRef(false)
   const { size } = useThree()
   const aspect = size.width / Math.max(1, size.height)
   const tanHalf = Math.tan(((FOV_DEG / 2) * Math.PI) / 180)
@@ -259,7 +261,8 @@ export function SurfaceView({
   const sky = useMemo(() => computeSky({
     sunAltitude: r(sunAltitude), sunAzimuth: r(sunAzimuth), moonAltitude: r(moonAltitude), moonAzimuth: r(moonAzimuth),
     moonIllumination: r(moonIllumination), clouds: Math.round(clouds), viewAzimuth: r(viewAzimuth), halfWidthDeg: r(halfWidthDeg),
-  }), [sunAltitude, sunAzimuth, moonAltitude, moonAzimuth, moonIllumination, clouds, viewAzimuth, halfWidthDeg]) // eslint-disable-line react-hooks/exhaustive-deps
+    rrs: seaColour?.rrs,
+  }), [sunAltitude, sunAzimuth, moonAltitude, moonAzimuth, moonIllumination, clouds, viewAzimuth, halfWidthDeg, seaColour]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     ;(texture.image.data as Uint8Array).set(sky.texture)
     texture.needsUpdate = true
@@ -268,11 +271,12 @@ export function SurfaceView({
   const material = useMemo(() => new THREE.ShaderMaterial({
     uniforms: {
       ...Object.fromEntries(
-        ['uTime', 'uWind', 'uRain', 'uSnow', 'uClouds', 'uFog', 'uReady', 'uWarm', 'uDay', 'uColour', 'uStars', 'uAspect', 'uTanHalf',
+        ['uTime', 'uWind', 'uRain', 'uSnow', 'uClouds', 'uFog', 'uReady', 'uDay', 'uColour', 'uStars', 'uAspect', 'uTanHalf',
           'uHorizon', 'uPixel', 'uSkyHalf', 'uSunOn', 'uMoonOn', 'uMoonIllum', 'uMoonSide', 'uUnder', 'uWater', 'uAbyss', 'uOpacity']
           .map((name) => [name, { value: 0 }]),
       ),
       uSky: { value: texture },
+      uSeaBody: { value: new THREE.Color() },
       uSunP: { value: new THREE.Vector2() },
       uMoonP: { value: new THREE.Vector2() },
       uSunCol: { value: new THREE.Color() },
@@ -300,7 +304,7 @@ export function SurfaceView({
     ease('uSnow', THREE.MathUtils.clamp(Math.log1p(snowAmount * 4) / Math.log1p(8), 0, 1), speed)
     ease('uClouds', clouds / 100, speed)
     ease('uFog', fog, speed)
-    ease('uWarm', THREE.MathUtils.smoothstep(temp, 8, 26), speed)
+    ;(u.uSeaBody.value as THREE.Color).lerp(new THREE.Color(...sky.seaBody), Math.min(1, delta * (speed > 100 ? 1000 : 1.2)))
     ease('uDay', clamp01((sky.horizonLevel - 0.3) / 0.6), speed)
     ease('uColour', sky.colour, speed)
     ease('uStars', clamp01((0.45 - sky.horizonLevel) / 0.15) * (1 - clouds / 100), speed)
@@ -354,6 +358,8 @@ export function SurfaceView({
     u.uAbyss.value = abyss
     // 水面にいるあいだと、潜る・浮上する瞬間だけ見える
     const show = atSurface || moment.current != null ? 1 : 0
+    // 開いたときに水面にいるなら、はじめから見せる（水の中のものが透けて見えないように）
+    if (!started.current) { started.current = true; u.uOpacity.value = show }
     u.uOpacity.value = THREE.MathUtils.lerp(u.uOpacity.value, show, Math.min(1, delta * (show ? 1.5 : 0.8)))
     if (meshRef.current) meshRef.current.visible = u.uOpacity.value > 0.003
   })

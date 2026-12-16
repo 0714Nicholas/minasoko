@@ -54,3 +54,14 @@ was found, and points on a 0.25-degree grid within 300 km of it that lie inside 
 seas were kept as dive points. Only these points are included, not the polygons.
 The boundaries have no legal value; they are used here only to choose where to dive.
 This app is not endorsed by Marine Regions or VLIZ, and VLIZ expresses no opinion on any boundary.
+
+== Ocean colour ==
+Ocean Colour Climate Change Initiative dataset, Version 6.0, European Space Agency,
+available online at https://climate.esa.int/en/projects/ocean-colour/
+(ESA CCI, EOCIS and C3S data policy: free and open access.)
+Obtained from NOAA CoastWatch ERDDAP (dataset pmlEsaCCI60OceanColorMonthly).
+Used in: public/seacolour/*.bin (made with scripts/make-seacolour.py).
+Changes: monthly remote-sensing reflectance (Rrs at 412, 443, 490, 510, 560 and 665 nm) and
+chlorophyll-a for 2016-2025 were sampled every 0.25 degrees around each sea's dive points,
+averaged by calendar month (chlorophyll as a geometric mean), and the nearest valid value was
+kept for each dive point. Months with no data anywhere in a sea use the nearest month with data.

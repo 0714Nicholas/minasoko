@@ -6,7 +6,8 @@ import { colourVision, D_LAMBDA, LAMBDAS, SOLAR, toXYZ, xyzToLinearRGB } from '.
 // 3. 水の中では、波長ごとに、深さとともに同じ割合で減る（400〜700 nm の 16 の波長）。
 //    減り方は、水そのものが光を吸う量（Pope & Fry 1997 の測定値）と、水が光を散らばらせる量（Morel 1974 の式）に、
 //    植物プランクトンと、それと一緒にある溶けた有機物の分（Morel & Maritorena 2001 の式。値はおおよそ）を足したもの。
-//    植物プランクトンの量は、外洋のふつうの値（クロロフィル 0.1 mg/m³）ひとつにする。その海の本当の値は、まだ使わない。
+//    植物プランクトンの量は、その点の、いまの月のふだんの値（人工衛星で測った 10 年平均。lib/scene/seaColour.ts）。
+//    データが届くまでは、外洋のふつうの値（クロロフィル 0.1 mg/m³）。
 //    水がいちばん吸いにくいのは紫に近い青（420 nm あたり）なので、深いほど、紫がかった深い青だけが残る。
 // 4. 画面の明るさは、光の量の対数にする（人の目は、明るさを対数で感じる）。
 //    昼の水面（10 万 lux）で 1、暗さに慣れた人の目に見えなくなる量（100 万分の 1 lux）で 0。
@@ -17,11 +18,15 @@ const WATER_ABSORPTION = [0.00663, 0.00454, 0.00635, 0.00982, 0.0150, 0.0204, 0.
 // 水の散乱（1/m、Morel 1974）。後ろへ散らばる半分だけが、下へ向かう光を減らす
 const WATER_BACKSCATTER = LAMBDAS.map((l) => 0.5 * 0.0038 * Math.pow(400 / l, 4.32))
 // 植物プランクトン（と、一緒にある溶けた有機物）の分：χ(λ)·Chl^e(λ)。Morel & Maritorena (2001) の表から 20 nm ごとに読んだ、おおよその値
-const CHLOROPHYLL = 0.1 // mg/m³（外洋のふつうの値）
+const TYPICAL_CHLOROPHYLL = 0.1 // mg/m³（外洋のふつうの値）
 const CHI = [0.110, 0.1125, 0.1078, 0.0950, 0.0835, 0.0682, 0.0567, 0.0468, 0.0397, 0.0375, 0.0397, 0.0356, 0.0327, 0.0356, 0.0526, 0.0215]
 const EXPONENT = [0.668, 0.681, 0.676, 0.663, 0.645, 0.632, 0.623, 0.623, 0.620, 0.650, 0.690, 0.700, 0.720, 0.730, 0.720, 0.600]
-const PLANKTON = CHI.map((c, k) => c * Math.pow(CHLOROPHYLL, EXPONENT[k]))
-const KD = LAMBDAS.map((_, k) => WATER_ABSORPTION[k] + WATER_BACKSCATTER[k] + PLANKTON[k])
+/** クロロフィル chl（mg/m³）の海で、光が 1 m あたりどれだけ減るか（波長ごと） */
+function kdOf(chl: number) {
+  const c = Math.max(0.01, Math.min(60, chl))
+  return LAMBDAS.map((_, k) => WATER_ABSORPTION[k] + WATER_BACKSCATTER[k] + CHI[k] * Math.pow(c, EXPONENT[k]))
+}
+const KD_TYPICAL = kdOf(TYPICAL_CHLOROPHYLL)
 const BRIGHT_LOG = 5 // log10(100,000 lux)
 const DARK_LOG = -6 // log10(0.000001 lux)
 const WATER_N = 1.34
@@ -120,7 +125,8 @@ function normalise(spec: number[]) {
   return spec.map((s) => s / lux)
 }
 
-export function underwaterLight(sky: SkyInput, depthM: number): UnderwaterLight {
+export function underwaterLight(sky: SkyInput, depthM: number, chlorophyll: number = TYPICAL_CHLOROPHYLL): UnderwaterLight {
+  const KD = chlorophyll === TYPICAL_CHLOROPHYLL ? KD_TYPICAL : kdOf(chlorophyll)
   const z = Math.max(0, depthM)
   const surface = lightBelowSurface(sky)
   const spec = LAMBDAS.map((_, k) => surface.lux
@@ -139,7 +145,8 @@ export function underwaterLight(sky: SkyInput, depthM: number): UnderwaterLight 
 }
 
 /** 水の中を distanceM 進んだ光が、波長ごとにどれだけ残るかで、灯りの色がどう変わるか（白い灯りなら、遠いほど青い） */
-export function lampColour(base: [number, number, number], distanceM: number): [number, number, number] {
+export function lampColour(base: [number, number, number], distanceM: number, chlorophyll: number = TYPICAL_CHLOROPHYLL): [number, number, number] {
+  const KD = chlorophyll === TYPICAL_CHLOROPHYLL ? KD_TYPICAL : kdOf(chlorophyll)
   const spec = LAMBDAS.map((_, k) => SUN_SHAPE[k] * Math.exp(-KD[k] * Math.max(0, distanceM)))
   const c = screenColour(toXYZ(spec) as [number, number, number])
   return [base[0] * c[0], base[1] * c[1], base[2] * c[2]]
