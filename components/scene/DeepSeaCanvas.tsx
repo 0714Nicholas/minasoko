@@ -1,14 +1,14 @@
 'use client'
 
-import { Suspense, type RefObject } from 'react'
+import { Suspense } from 'react'
 import { Canvas } from '@react-three/fiber'
-import { SeaWindow } from './SeaWindow'
+import { SurfaceView } from './SurfaceView'
 import { MarineSnow } from './MarineSnow'
 import { ResonanceHeatmap } from './ResonanceHeatmap'
 import { CompanionLights } from './CompanionLights'
 import { SurfaceLight } from './SurfaceLight'
 import { Seabed } from './Seabed'
-import { ChordTint, SoundBubbles, WhaleGlow } from './SoundVisuals'
+import { SoundBubbles } from './SoundVisuals'
 import { SonarSeabed } from './SonarSeabed'
 import type { UnderwaterLight } from '@/lib/scene/light'
 import type { SonarState } from '@/lib/scene/sonar'
@@ -39,13 +39,13 @@ export interface DeepSeaCanvasProps {
   fog?: number
   /** その海の太陽の高度（度） */
   sunAltitude?: number
-  /** 天気を取得できたか。できるまで窓には何も映さない */
+  /** その海の太陽の方角（度、北が 0、東が 90） */
+  sunAzimuth?: number
+  /** 天気を取得できたか。できるまで海面は霧のなか */
   seaReady?: boolean
-  /** 窓の上に文字を重ねるときは暗くする */
-  windowDim?: boolean
-  /** 入口の画面で、窓を置く場所 */
-  windowSlotRef?: RefObject<HTMLDivElement | null>
-  /** 潜り始めるたびに増える数（窓を抜けて水の中へ入る演出） */
+  /** 水面にいる（入口の画面・水面で待つ・ひとりで浮上したあと）。海面の眺めを見せる */
+  atSurface?: boolean
+  /** 潜り始めるたびに増える数（水面を抜けて水の中へ入る演出） */
   divePulse?: number
   /** 浮上するたびに増える数 */
   surfacePulse?: number
@@ -53,6 +53,8 @@ export interface DeepSeaCanvasProps {
   windDeg?: number
   /** 月の高度（度）・光っている割合・光っている側（1：右、-1：左） */
   moonAltitude?: number
+  /** 月の方角（度、北が 0）。海面の眺めは、月の方を向く */
+  moonAzimuth?: number
   moonIllumination?: number
   moonSide?: number
   /** いま潜っている海の名前（ports.ts の name）。その海の海底を敷く */
@@ -67,6 +69,7 @@ export interface DeepSeaCanvasProps {
 
 export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
   const lightLevel = props.light ? props.light.level : 1
+  const lightColor = props.light ? props.light.color : null
   return (
     <div style={{ position: 'absolute', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 0 }}>
       <Canvas
@@ -99,12 +102,9 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             sunAltitude={props.sunAltitude}
           />}
 
-          {/* 聞こえる音を、目にも見せる（光を受けて見えるものなので、暗いところでは見えない） */}
-          <ChordTint progress={props.progress || 0} lightLevel={lightLevel} />
-          <WhaleGlow lightLevel={lightLevel} />
-          <SoundBubbles lightLevel={lightLevel} />
+          {/* 泡の音には、泡が見える（光を受けて見えるものなので、暗いところでは見えない）。音そのものに色は付けない */}
+          <SoundBubbles lightLevel={lightLevel} lightColor={lightColor} />
 
-          <SeaWindow {...props} />
 
           <MarineSnow
             variant="near"
@@ -116,6 +116,7 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             isSuspended={props.isSuspended}
             resonancePulse={props.resonancePulse} // 🚨 追加：衝撃波を雪に伝える
             lightLevel={lightLevel}
+            lightColor={lightColor}
           />
           <MarineSnow
             variant="far"
@@ -127,9 +128,13 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             isSuspended={props.isSuspended}
             resonancePulse={props.resonancePulse} // 🚨 追加：衝撃波を雪に伝える
             lightLevel={lightLevel}
+            lightColor={lightColor}
           />
 
-          <CompanionLights count={props.companionCount || 0} />
+          {/* 海面の眺め。水面にいるあいだは水の中のものを覆い、潜ると水を抜けて消える */}
+          <SurfaceView {...props} />
+
+          <CompanionLights count={props.companionCount || 0} inWater={!props.atSurface} />
 
           <ResonanceHeatmap
             latestPulse={props.heatmapPulse}

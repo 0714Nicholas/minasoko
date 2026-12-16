@@ -6,12 +6,14 @@ import * as THREE from 'three'
 
 export function MarineSnow({ 
   variant = 'near', progress = 0, descent = 0, windSpeed = 0, rainAmount = 0, clouds = 0,
-  isSuspended = false, resonancePulse = 0, lightLevel = 1,
+  isSuspended = false, resonancePulse = 0, lightLevel = 1, lightColor = null,
 }: {
   variant?: 'near' | 'far', progress?: number, descent?: number, windSpeed?: number, rainAmount?: number, clouds?: number,
   isSuspended?: boolean, resonancePulse?: number,
   /** 正直な光の明るさ 0..1（lib/scene/light.ts）。雪は光を受けて見えるので、暗いところでは見えない */
   lightLevel?: number,
+  /** 光の色（lib/scene/light.ts）。雪は、受けている光の色に見える */
+  lightColor?: [number, number, number] | null,
 }) {
   const pointsRef = useRef<THREE.Points>(null)
   const localTime = useRef(0) 
@@ -43,6 +45,7 @@ export function MarineSnow({
       uTime: { value: 0 },
       uDescent: { value: 0 },
       uOpacity: { value: variant === 'near' ? 0.6 : 0.3 },
+      uColor: { value: new THREE.Color(0.85, 0.95, 1.0) },
       uWind: { value: 0 },   
       uDepth: { value: 0 },
       uBlast: { value: 0 }
@@ -100,6 +103,7 @@ export function MarineSnow({
     `,
     fragmentShader: `
       uniform float uOpacity;
+      uniform vec3 uColor;
       varying float vAlpha;
       
       void main() {
@@ -111,7 +115,7 @@ export function MarineSnow({
 
         if (intensity < 0.001) discard;
 
-        vec3 color = vec3(0.85, 0.95, 1.0);
+        vec3 color = uColor;
         
         gl_FragColor = vec4(color, (intensity + core) * vAlpha * uOpacity);
       }
@@ -141,6 +145,8 @@ export function MarineSnow({
       mat.uniforms.uDepth.value = THREE.MathUtils.lerp(mat.uniforms.uDepth.value, progress, 0.05)
       mat.uniforms.uBlast.value = blastForce.current
       mat.uniforms.uOpacity.value = (variant === 'near' ? 0.6 : 0.3) * lightLevel
+      if (lightColor) (mat.uniforms.uColor.value as THREE.Color).setRGB(lightColor[0], lightColor[1], lightColor[2])
+      else (mat.uniforms.uColor.value as THREE.Color).setRGB(0.85, 0.95, 1.0)
     }
   })
 

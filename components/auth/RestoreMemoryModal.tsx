@@ -16,7 +16,7 @@ const modalStyles = `
     background: transparent;
     border: none;
     border-bottom: 1px solid rgba(255,255,255,0.2);
-    color: rgba(143, 216, 255, 0.9);
+    color: rgba(255, 255, 255, 0.9);
     font-family: monospace;
     font-size: 16px;
     letter-spacing: 0.1em;
@@ -28,8 +28,8 @@ const modalStyles = `
     transition: all 0.5s ease;
   }
   .seed-input:focus {
-    border-bottom: 1px solid rgba(143, 216, 255, 0.8);
-    box-shadow: 0 4px 12px rgba(143, 216, 255, 0.1);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.8);
+    box-shadow: 0 4px 12px rgba(255, 255, 255, 0.1);
   }
   .seed-input::placeholder {
     color: rgba(255,255,255,0.15);
@@ -101,7 +101,7 @@ export function RestoreMemoryModal({
             <button type="button" className="hud-btn" onClick={onClose} disabled={isRestoring}>
               <span className="font-mincho">やめる</span>
             </button>
-            <button type="submit" className="hud-btn" style={{ color: inputVal ? '#8fd8ff' : 'inherit' }} disabled={!inputVal || isRestoring}>
+            <button type="submit" className="hud-btn" style={{ color: inputVal ? '#e6e6e6' : 'inherit' }} disabled={!inputVal || isRestoring}>
               <span className="font-mincho">思い出す</span>
             </button>
           </div>

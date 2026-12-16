@@ -14,15 +14,21 @@ function solar(ms: number) {
   return { ra, dec, gmst }
 }
 
-/** 太陽の高度（度）と時角（-180..180 度、マイナスなら午前） */
-export function sunPosition(ms: number, lat: number, lon: number): { altitude: number, hourAngle: number } {
+/** 時角 h、緯度 phi、赤緯 dec（ラジアン）から、方位（度。北から時計回り） */
+export function azimuthOf(h: number, phi: number, dec: number): number {
+  const az = Math.atan2(-Math.sin(h), Math.tan(dec) * Math.cos(phi) - Math.sin(phi) * Math.cos(h)) / RAD
+  return (az + 360) % 360
+}
+
+/** 太陽の高度（度）、方位（度。北から時計回り）、時角（-180..180 度、マイナスなら午前） */
+export function sunPosition(ms: number, lat: number, lon: number): { altitude: number, azimuth: number, hourAngle: number } {
   const { ra, dec, gmst } = solar(ms)
   const h = gmst + lon * RAD - ra
   const hourAngle = Math.atan2(Math.sin(h), Math.cos(h)) / RAD
   const altitude = Math.asin(
     Math.sin(lat * RAD) * Math.sin(dec) + Math.cos(lat * RAD) * Math.cos(dec) * Math.cos(h),
   ) / RAD
-  return { altitude, hourAngle }
+  return { altitude, azimuth: azimuthOf(h, lat * RAD, dec), hourAngle }
 }
 
 /** その海の、いまの空をひとことで言う */

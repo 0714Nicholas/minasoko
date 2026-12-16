@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { DIVE_MOMENT_SECONDS, SURFACE_MOMENT_SECONDS } from '@/components/scene/SeaWindow'
+import { DIVE_MOMENT_SECONDS, SURFACE_MOMENT_SECONDS } from '@/components/scene/SurfaceView'
 import { DeepSeaCanvas } from '@/components/scene/DeepSeaCanvas'
 import { useDeepSeaAudio } from '@/hooks/useDeepSeaAudio'
 import {
@@ -137,8 +137,8 @@ const hudStyles = `
     white-space: nowrap;
   }
   .hud-btn:hover {
-    color: rgba(143, 216, 255, 1);
-    text-shadow: 0 0 8px rgba(143, 216, 255, 0.5);
+    color: rgba(255, 255, 255, 1);
+    text-shadow: 0 0 8px rgba(255, 255, 255, 0.5);
   }
   .hud-btn:disabled {
     color: rgba(255, 255, 255, 0.1);
@@ -181,8 +181,8 @@ const hudStyles = `
     transition: background-color 0.3s, filter 0.3s;
   }
   .beacon-slider.locked::-webkit-slider-thumb {
-    background-color: #8fd8ff;
-    filter: drop-shadow(0 0 6px rgba(143, 216, 255, 0.8));
+    background-color: #e6e6e6;
+    filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.8));
   }
   .beacon-slider::-moz-range-track {
     background: transparent;
@@ -201,8 +201,8 @@ const hudStyles = `
     transition: background-color 0.3s, filter 0.3s;
   }
   .beacon-slider.locked::-moz-range-thumb {
-    background-color: #8fd8ff;
-    filter: drop-shadow(0 0 6px rgba(143, 216, 255, 0.8));
+    background-color: #e6e6e6;
+    filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.8));
   }
 
   /* 入口の画面は「説明文 → 操作 → 下の余白」の順に縦へ並べる。
@@ -265,13 +265,13 @@ const hudStyles = `
   .landing-note { font-size: 12px; color: rgba(255, 255, 255, 0.72); text-align: center; }
   .sea-landing .landing-link { margin-top: 14px; font-size: 11px; text-transform: none; }
   /* 仲間の部屋 */
-  .room-badge { display: inline-block; margin-bottom: 8px; padding: 2px 14px; border: 1px solid rgba(143, 216, 255, 0.35); border-radius: 999px; font-size: 11px; letter-spacing: 0.24em; color: rgba(190, 232, 255, 0.92); }
+  .room-badge { display: inline-block; margin-bottom: 8px; padding: 2px 14px; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 999px; font-size: 11px; letter-spacing: 0.24em; color: rgba(255, 255, 255, 0.92); }
   .landing-links { display: flex; justify-content: center; flex-wrap: wrap; column-gap: 22px; }
   .data-credit { margin: 12px 0 0; font-size: 10px; letter-spacing: 0.04em; color: rgba(255, 255, 255, 0.58); text-shadow: 0 0 6px rgba(2, 5, 10, 0.9); }
   .data-credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
   /* 狭い画面では、出典ごとに行を分ける（途中で折り返さない） */
   .data-credit span { white-space: nowrap; }
-  .invite-note { margin-top: 8px; max-width: 320px; font-size: 11px; line-height: 1.6; text-align: center; color: rgba(143, 216, 255, 0.9); word-break: break-all; }
+  .invite-note { margin-top: 8px; max-width: 320px; font-size: 11px; line-height: 1.6; text-align: center; color: rgba(255, 255, 255, 0.9); word-break: break-all; }
   .sea-caption-main { font-size: 18px; line-height: 1.6; color: rgba(255, 255, 255, 0.95); }
   .sea-caption-sub { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 1.4em; margin-top: 2px; font-size: 12px; color: rgba(255, 255, 255, 0.68); }
   .hud-top-right .sea-caption-main { font-size: 14px; opacity: 0.85; }
@@ -280,20 +280,20 @@ const hudStyles = `
   .dive-share { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 22px; }
   .dive-share-actions { display: flex; align-items: baseline; gap: 18px; }
   .dive-share-main {
-    padding: 9px 26px; border-radius: 999px; border: 1px solid rgba(143, 216, 255, 0.32);
-    background: rgba(8, 18, 28, 0.42); color: rgba(234, 246, 255, 0.92);
+    padding: 9px 26px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.32);
+    background: rgba(8, 18, 28, 0.42); color: rgba(236, 236, 236, 0.92);
     font: inherit; font-size: 13px; letter-spacing: 0.16em; cursor: pointer; transition: border-color 0.3s ease, background 0.3s ease;
   }
-  .dive-share-main:hover { border-color: rgba(143, 216, 255, 0.55); background: rgba(8, 18, 28, 0.6); }
+  .dive-share-main:hover { border-color: rgba(255, 255, 255, 0.55); background: rgba(8, 18, 28, 0.6); }
   .dive-share-sub { font-size: 12px; letter-spacing: 0.12em; color: rgba(255, 255, 255, 0.6); text-decoration: none; }
-  .dive-share-sub:hover { color: rgba(143, 216, 255, 0.95); }
+  .dive-share-sub:hover { color: rgba(255, 255, 255, 0.95); }
   .dive-share-status { min-height: 1.6em; font-size: 11px; color: rgba(255, 255, 255, 0.55); }
-  .hud-presence { margin-top: 8px; font-size: 12px; color: rgba(143, 216, 255, 0.85); }
+  .hud-presence { margin-top: 8px; font-size: 12px; color: rgba(255, 255, 255, 0.85); }
   .scheduled-clock {
     font-family: 'Shippori Mincho', "Noto Serif JP", "Yu Mincho", serif; font-size: 16px; letter-spacing: 0.1em;
     color: rgba(255, 255, 255, 0.9);
   }
-  .scheduled-count { font-size: 12px; letter-spacing: 0.1em; color: rgba(143, 216, 255, 0.8); }
+  .scheduled-count { font-size: 12px; letter-spacing: 0.1em; color: rgba(255, 255, 255, 0.8); }
   /* 入口の画面では、ボタンを下にずらさず文章の流れの中に置く（ずらすと下のボタンに重なる） */
   .descend-beacon.in-flow { transform: none; }
   .descend-beacon.in-flow:hover { transform: translateY(-1px); }
@@ -325,7 +325,7 @@ const hudStyles = `
   .reminder-picker { display: flex; align-items: center; justify-content: center; gap: 6px; }
   .reminder-picker .hud-btn { min-width: 32px; min-height: 32px; font-size: 14px; }
   .reminder-time { font-family: 'Shippori Mincho', "Noto Serif JP", serif; font-size: 15px; letter-spacing: 0.1em; color: rgba(255, 255, 255, 0.85); }
-  .reminder-status { font-size: 11px; letter-spacing: 0.08em; color: rgba(143, 216, 255, 0.85); }
+  .reminder-status { font-size: 11px; letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.85); }
   .reminder-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
   .reminder-note { font-size: 10px; opacity: 0.62; letter-spacing: 0.08em; text-align: center; line-height: 1.8; }
   .reminder-message { font-size: 10px; opacity: 0.7; letter-spacing: 0.06em; text-align: center; max-width: 280px; line-height: 1.7; }
@@ -417,7 +417,7 @@ function EdgeResonanceOverlay({ ripples }: { ripples: { id: number, pan: number 
               width: '40vw',
               height: '80vh',
               transform: 'translate(-50%, -50%)',
-              background: 'radial-gradient(ellipse at center, rgba(143,216,255,0.15) 0%, rgba(143,216,255,0) 60%)',
+              background: 'radial-gradient(ellipse at center, rgba(255, 255, 255,0.15) 0%, rgba(255, 255, 255,0) 60%)',
               mixBlendMode: 'screen',
               animation: 'edge-glow 3s cubic-bezier(0.1, 0.8, 0.2, 1) forwards'
             }}
@@ -503,25 +503,25 @@ function diveCountLabel(phase: ScheduleState['phase'], others: number): string {
 
 type SeaCaption = { word: string, sky: string, clock: string, windSpeed: number, temp: number }
 
-// 窓に映っている海の説明。数字より先に、ことばで伝える
-function SeaCaptionText({ place, sea, align = 'center' }: { place: string, sea: SeaCaption | null, align?: 'center' | 'right' }) {
+// 見えている海の説明。数字より先に、ことばで伝える（入口の画面では、ことばだけ）
+function SeaCaptionText({ place, sea, align = 'center', numbers = true }: { place: string, sea: SeaCaption | null, align?: 'center' | 'right', numbers?: boolean }) {
   return (
     <div className="sea-caption font-mincho" style={{ textAlign: align }}>
       <div className="sea-caption-main">{sea ? <>{place}は、いま{sea.word}。</> : place}</div>
-      <div className="sea-caption-sub">
+      {numbers ? <div className="sea-caption-sub">
         {sea
           ? <><span>現地 {sea.clock}　{sea.sky}</span><span>風 {Math.round(sea.windSpeed)}m　{Math.round(sea.temp)}℃</span></>
           : <span aria-hidden="true">&nbsp;</span>}
-      </div>
+      </div> : null}
     </div>
   )
 }
 
-// 定時潜航の入口（ランディングの既定画面）。上に今夜の約束、中央に「いまの海」の窓を置く
-function ScheduledDiveStage({ schedule, sea, windowSlotRef, othersDiving, othersWaiting, notifyToggle, onJoin, onSolo, isLeaving, inRoom, inviteNote, onInvite, onLeaveRoom }: {
+// 定時潜航の入口（ランディングの既定画面）。画面いっぱいに、いま潜っている回の海の海面を見せる。
+// ことばは 3 つだけ：いまの海、今夜の約束、潜る
+function ScheduledDiveStage({ schedule, sea, othersDiving, othersWaiting, notifyToggle, onJoin, onSolo, isLeaving, inRoom, inviteNote, onInvite, onLeaveRoom }: {
   schedule: ScheduleState
   sea: SeaCaption | null
-  windowSlotRef: React.RefObject<HTMLDivElement | null>
   othersDiving: number
   othersWaiting: number
   notifyToggle: React.ReactNode
@@ -543,29 +543,31 @@ function ScheduledDiveStage({ schedule, sea, windowSlotRef, othersDiving, others
   const isNightly = nightly.phase !== 'before'
   const isToday = new Date(nightly.startsAt).toDateString() === new Date(now).toDateString()
   const startsAt = formatHour(nightly.startsAt)
+  const tonight = `${shortPlaceName(nightly.port.label)}の沖`
 
   return (
     <div aria-hidden={isLeaving} className="landing-stage sea-landing" style={{ opacity: isLeaving ? 0 : 1 }}>
       <div className="nightly font-mincho">
         {inRoom ? <div className="room-badge">仲間の部屋</div> : null}
-        <div className="nightly-title">
-          <span className="phrase">
-            {nightly.phase === 'before' ? `${isToday ? '今夜' : '明日の夜'}、${startsAt}。` : nightly.phase === 'gathering' ? 'まもなく、' : 'いま、'}
-          </span>
-          <span className="phrase">{nightly.phase === 'diving' ? `${together}潜っています。` : `${together}潜る。`}</span>
-        </div>
-        <div className="nightly-sub">
-          {isNightly
-            ? diveCountLabel(schedule.phase, others)
-            : `${shortPlaceName(nightly.port.label)}の沖へ　あと ${formatWait(nightly.startsAt - now)}`}
-        </div>
-        <div className="nightly-reminder">{notifyToggle}</div>
+        {/* 5 分前からは、それだけを言う */}
+        {nightly.phase === 'gathering' ? (
+          <div className="nightly-title"><span className="phrase">まもなく、</span><span className="phrase">{tonight}へ。</span></div>
+        ) : (
+          <>
+            <SeaCaptionText place={`${shortPlaceName(schedule.port.label)}の沖`} sea={sea} numbers={false} />
+            <div className="nightly-sub">
+              {nightly.phase === 'diving'
+                ? <><span className="phrase">いま、{together}</span><span className="phrase">{tonight}に潜っています。</span></>
+                : <><span className="phrase">{isToday ? '今夜' : '明日の夜'}{startsAt}、{tonight}へ。</span><span className="phrase">月が昇る。</span></>}
+            </div>
+          </>
+        )}
       </div>
 
-      <div ref={windowSlotRef} className="window-slot" aria-hidden="true" />
+      {/* 海面が見える場所（何も置かない） */}
+      <div className="window-slot" aria-hidden="true" />
 
       <div className="landing-inner">
-        <SeaCaptionText place={`${shortPlaceName(schedule.port.label)}の沖`} sea={sea} />
         <button
           type="button"
           className={`descend-beacon in-flow ${isLeaving ? 'is-leaving' : ''}`}
@@ -576,9 +578,9 @@ function ScheduledDiveStage({ schedule, sea, windowSlotRef, othersDiving, others
         </button>
         <div className="landing-note font-mincho">
           {isDiving
-            ? `いま、${formatDepth(scheduledDepth(schedule))}`
-            : `${formatClock(schedule.remainingInPhase)} 後に、25分の潜航が始まります`}
-          {!isNightly && others > 0 ? `　いま ${others}人` : ''}
+            ? `いま${formatDepth(scheduledDepth(schedule))}`
+            : `${formatClock(schedule.remainingInPhase)} 後に、次の25分が始まります`}
+          {isNightly ? `　${diveCountLabel(schedule.phase, others)}` : others > 0 ? `　いま ${others}人` : ''}
         </div>
         {/* 招待リンクを知っている人だけが、同じ潜航に集まる。名前もチャットもなく、見えるのは人数だけ */}
         <div className="landing-links">
@@ -592,9 +594,13 @@ function ScheduledDiveStage({ schedule, sea, windowSlotRef, othersDiving, others
           ) : null}
         </div>
         {inviteNote ? <div className="invite-note font-mincho" role="status">{inviteNote}</div> : null}
-        <button type="button" className="hud-btn landing-link" onClick={onSolo} disabled={isLeaving}>
-          <span className="font-mincho">ひとりで潜る（まず10分・瞑想・集中・睡眠）</span>
-        </button>
+        <div className="landing-links">
+          <button type="button" className="hud-btn landing-link" onClick={onSolo} disabled={isLeaving}>
+            <span className="font-mincho">ひとりで潜る</span>
+          </button>
+          <span className="landing-link nightly-reminder">{notifyToggle}</span>
+          <a className="hud-btn landing-link" href="/rules"><span className="font-mincho">決まり</span></a>
+        </div>
         {/* 天気の出典（OpenWeather の利用条件で、見える場所に出すことが求められている） */}
         <p className="data-credit">
           <span>
@@ -618,7 +624,7 @@ function ScheduledDiveStage({ schedule, sea, windowSlotRef, othersDiving, others
   )
 }
 
-function BeaconTuningStage({ onDescend, onOpenRestore, onBack, isLeaving, targetCity, isLoading, onSearch, onTuningChange, onCitySnap, windowSlotRef }: any) {
+function BeaconTuningStage({ onDescend, onOpenRestore, onBack, isLeaving, targetCity, isLoading, onSearch, onTuningChange, onCitySnap }: any) {
   const [mode, setMode] = useState<FathomMode>('first')
   const [dialValue, setDialValue] = useState(50)
   const [isDragging, setIsDragging] = useState(false)
@@ -702,8 +708,8 @@ function BeaconTuningStage({ onDescend, onOpenRestore, onBack, isLeaving, target
     <div aria-hidden={isLeaving} className="landing-stage" style={{ opacity: isLeaving ? 0 : 1 }}>
       <LandingIntro sub={['ひとりで潜る ──', '海を選んで、自分のペースで。']} />
 
-      {/* 窓（球）はここに収まり、その上にソナーが重なる */}
-      <div ref={windowSlotRef} className="window-slot sonar-slot">
+      {/* 海を選ぶダイヤル。後ろには、選んでいる海の海面が見える */}
+      <div className="window-slot sonar-slot">
         <SonarScope ports={DIAL_PORTS} selected={currentIndex} onPick={pickPort} busy={isTuning} />
       </div>
 
@@ -852,7 +858,6 @@ export function FathomApp() {
 
   const [elapsedMs, setElapsedMs] = useState(0)
   const [showClock, setShowClock] = useState(true)
-  const windowSlotRef = useRef<HTMLDivElement>(null)
 
   // 定時潜航
   const [landingView, setLandingView] = useState<'scheduled' | 'solo'>('scheduled')
@@ -954,7 +959,8 @@ export function FathomApp() {
   }, [data, loading, minuteNow, seaNow, windSpeed])
   // ひとりで潜った時刻（海の和音の流れの起点）
   const [soloStartedAt, setSoloStartedAt] = useState(() => Date.now())
-  const sunAltitude = data ? sunPosition(minuteNow, data.coord.lat, data.coord.lon).altitude : 0
+  const sun = data ? sunPosition(minuteNow, data.coord.lat, data.coord.lon) : null
+  const sunAltitude = sun?.altitude ?? 0
   const moon = data ? moonState(minuteNow, data.coord.lat, data.coord.lon) : null
   // 北半球では満ちていく月の右側が光る（南半球では逆）
   const moonSide = moon ? (moon.waxing ? 1 : -1) * ((data?.coord.lat ?? 0) >= 0 ? 1 : -1) : 1
@@ -1466,11 +1472,12 @@ export function FathomApp() {
           fog={fog}
           sunAltitude={sunAltitude}
           seaReady={Boolean(seaNow) && !loading}
-          windowDim={(beaconMounted && landingView === 'solo') || scheduledWaiting || (phase === 'descending' && descent > 0.62) || (settled && sessionPhase !== 'diving')}
-          windowSlotRef={windowSlotRef}
+          sunAzimuth={sun?.azimuth ?? 180}
+          atSurface={beaconMounted || scheduledWaiting || (fathomMode !== 'scheduled' && (sessionPhase === 'interval' || sessionPhase === 'completed'))}
           divePulse={divePulse}
           windDeg={data?.windDeg ?? 0}
           moonAltitude={moon?.altitude ?? -90}
+          moonAzimuth={moon?.azimuth ?? 90}
           moonIllumination={moon?.illumination ?? 0}
           moonSide={moonSide}
           surfacePulse={surfacePulse}
@@ -1503,7 +1510,6 @@ export function FathomApp() {
         <ScheduledDiveStage
           schedule={schedule}
           sea={seaCaption}
-          windowSlotRef={windowSlotRef}
           othersDiving={presenceByStatus.diving ?? 0}
           othersWaiting={presenceByStatus.waiting ?? 0}
           notifyToggle={notifyToggle}
@@ -1522,7 +1528,6 @@ export function FathomApp() {
           onDescend={handleDescend}
           onOpenRestore={() => setShowRestoreModal(true)}
           onBack={() => setLandingView('scheduled')}
-          windowSlotRef={windowSlotRef}
           isLeaving={beaconLeaving}
           targetCity={city} 
           resolvedCity={data?.city ?? null} 
@@ -1575,7 +1580,7 @@ export function FathomApp() {
 
         {hasDescended && settled && sessionPhase === 'interval' && fathomMode === 'scheduled' ? (
           <div className="surface-panel is-lower" style={{ opacity: 1, transition: 'opacity 3s ease' }}>
-            <p className="font-mincho surface-panel-text" style={{ color: 'rgba(143,216,255,0.85)' }}>
+            <p className="font-mincho surface-panel-text" style={{ color: 'rgba(255, 255, 255,0.85)' }}>
               海底に着きました。<br/>
               {lastDiveCount > 1 ? `今回は ${lastDiveCount}人と潜りました。` : '今回は、貸し切りの海でした。'}<br/>しばらく、何もしなくていい時間です。
             </p>
@@ -1595,7 +1600,7 @@ export function FathomApp() {
 
         {hasDescended && settled && sessionPhase === 'interval' && fathomMode !== 'scheduled' ? (
           <div className="surface-panel" style={{ opacity: 1, transition: 'opacity 3s ease' }}>
-            <p className="font-mincho surface-panel-text" style={{ color: 'rgba(143,216,255,0.85)' }}>
+            <p className="font-mincho surface-panel-text" style={{ color: 'rgba(255, 255, 255,0.85)' }}>
               ゆっくりと、光の中へ浮上します。<br/>しばらく、何もしなくていい時間です。
             </p>
           </div>
