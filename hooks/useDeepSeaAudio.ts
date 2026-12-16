@@ -144,6 +144,8 @@ export function useDeepSeaAudio(opts: {
   resting?: boolean,
   /** 集中ミックス（定時潜航）。急に注意を引く音を減らし、低音や揺れを控えめにする */
   focusMix?: boolean,
+  /** 海底へ降りて終わる潜航か（定時潜航）。最後に浮かび上がる音の流れをやめ、休憩も深いところの音のまま静かにする */
+  onSeabed?: boolean,
   /** 定時潜航中の進み具合 0..1（潜航中以外は null）。音の流れ（導入・静けさ・浮上）に使う */
   diveFraction?: number | null
   /** 立体音（イヤホン向け）で始めるか。途中で切り替えるときは applySpatial を使う */
@@ -160,12 +162,13 @@ export function useDeepSeaAudio(opts: {
   const resting = Boolean(opts.resting)
   // 休憩中は、生き物の音や低音も集中ミックスと同じく控えめにする
   const focusMix = Boolean(opts.focusMix) || resting
-  // 休憩中は、画面の深さがまだ戻りきっていなくても、音は先に水面の近くまで上げる
-  const progress = resting ? Math.min(opts.progress, REST_DEPTH) : opts.progress
+  const onSeabed = Boolean(opts.onSeabed)
+  // 休憩中は、画面の深さがまだ戻りきっていなくても、音は先に水面の近くまで上げる（海底で休むときは深いまま）
+  const progress = resting && !onSeabed ? Math.min(opts.progress, REST_DEPTH) : opts.progress
   const diveFraction = opts.diveFraction ?? null
-  // 25 分の流れ：最初の 2 分は海面の天気がはっきり、最後の 1 分でゆっくり浮かび上がる
+  // 25 分の流れ：最初の 2 分は海面の天気がはっきり、最後の 1 分でゆっくり浮かび上がる（海底へ降りる潜航では浮かばない）
   const arcIntro = focusMix && diveFraction != null ? 1 - clamp01(diveFraction / 0.08) : 0
-  const arcOutro = focusMix && diveFraction != null ? clamp01((diveFraction - 0.96) / 0.04) : 0
+  const arcOutro = focusMix && diveFraction != null && !onSeabed ? clamp01((diveFraction - 0.96) / 0.04) : 0
   const progressRef = useRef(progress)
   progressRef.current = progress
   const focusRef = useRef({ focusMix, diveFraction })
@@ -604,12 +607,13 @@ export function useDeepSeaAudio(opts: {
     // 休憩中は約 11 秒と約 16 秒の波を重ねる。呼吸の合図にはせず、ただ寄せて返すだけにする
     breathLfoRef.current?.frequency.setTargetAtTime(resting ? 0.09 : 0.14, now, 4.0)
     breathGainRef.current?.gain.setTargetAtTime(resting ? 0.12 : focusMix ? 0.05 : 0.15, now, resting ? 4.0 : 2.0)
-    swellGainRef.current?.gain.setTargetAtTime(resting ? 0.09 : 0, now, 4.0)
+    // 寄せては返す波は水面の音。海底で休むときは鳴らさない
+    swellGainRef.current?.gain.setTargetAtTime(resting && !onSeabed ? 0.09 : 0, now, 4.0)
 
     // 深くなっても低音は控えめ（ヘッドホンで長く聴いても疲れず、眠りに入るころに重くならないように）
     const baseSub = Math.min(0.12, progress * 0.15)
     subDroneGainRef.current.gain.setTargetAtTime(baseSub, now, resting ? 2.0 : 0.12)
-  }, [progress, knobs.wind, focusMix, resting, arcOutro, graphId])
+  }, [progress, knobs.wind, focusMix, resting, onSeabed, arcOutro, graphId])
 
   // --- Descent ---
   useEffect(() => {
@@ -704,7 +708,7 @@ export function useDeepSeaAudio(opts: {
 
   // --- 浮上の合図：潜航の最後の 1 分、和音がゆっくり 1 オクターブ上へ昇っていく ---
   useEffect(() => {
-    if (!focusMix || diveFraction == null) return
+    if (!focusMix || diveFraction == null || onSeabed) return
     if (diveFraction < 0.5) {
       surfaceCueArmedRef.current = true
       return
@@ -746,7 +750,7 @@ export function useDeepSeaAudio(opts: {
       return osc
     })
     oscs[oscs.length - 1].onended = () => { out.disconnect(); send.disconnect() }
-  }, [focusMix, diveFraction, running])
+  }, [focusMix, diveFraction, running, onSeabed])
 
   // --- Surface Weather: 突風（強い風ほど頻繁に、大きく揺れる） ---
   useEffect(() => {

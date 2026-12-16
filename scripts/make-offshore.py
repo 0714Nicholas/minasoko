@@ -17,7 +17,7 @@
 出力:
     public/seabed/<slug>.bin  384×384 の 16 ビット（リトルエンディアン、北の行から、西から東へ）。
                               値は水深（m）。陸は 0
-    lib/scene/offshoreData.ts 海ごとの、いちばん近い公海の点、候補点、海底データの範囲
+    lib/scene/offshoreData.ts 海ごとの、いちばん近い公海の点、候補点とその水深、海底データの範囲
 
 公海のデータには法的な効力がない。GEBCO の水深は航海には使えない。ここでは、決まりと景色に使うだけ。
 """
@@ -189,6 +189,13 @@ def main():
         if not fits:
             sys.exit(f'{name} の候補点を含む海底データがない')
         box, data = min(fits, key=lambda g: (g[0]['north'] - g[0]['south']) * (g[0]['east'] - g[0]['west']))
+        # 候補点の水深は、縮める前のデータの、その点を含む格子の値（m、正の数）
+        rows, cols = data.shape
+        r = np.clip(((box['north'] - plat) / (box['north'] - box['south']) * rows).astype(int), 0, rows - 1)
+        c = np.clip(((plon - box['west']) / (box['east'] - box['west']) * cols).astype(int), 0, cols - 1)
+        point_depth = np.round(-data[r, c]).astype(int)
+        if (point_depth <= 0).any():
+            sys.exit(f'{name} の候補点に、海でない所がある')
         depth = np.minimum(resample(data, SIZE), 0.0)
         meters = np.clip(np.round(-np.nan_to_num(depth, nan=0.0)), 0, 65535).astype('<u2')
         (out_dir / f'{slug(name)}.bin').write_bytes(meters.tobytes())
@@ -197,9 +204,10 @@ def main():
             'nearest': [round(hs_lat, 3), round(hs_lon, 3)],
             'box': {k: round(v, 4) for k, v in box.items()},
             'points': [v for pair in zip(np.round(plat, 3).tolist(), np.round(plon, 3).tolist()) for v in pair],
+            'depths': point_depth.tolist(),
         })
         print(f'{name:<20} {len(plat):>4} points  nearest high seas {gc_km(lat, lon, hs_lat, hs_lon):5.0f} km  '
-              f'seabed {int(meters.min()):>5}..{int(meters.max()):>5} m')
+              f'seabed {int(meters.min()):>5}..{int(meters.max()):>5} m  points {point_depth.min():>5}..{point_depth.max():>5} m')
 
     lines = [
         '// scripts/make-offshore.py が作るファイル。手で書き換えない',
@@ -214,6 +222,8 @@ def main():
         '  box: { north: number; south: number; west: number; east: number }',
         '  /** 潜る点の候補。[緯度, 経度, 緯度, 経度, …] */',
         '  points: number[]',
+        '  /** 候補点の水深（m）。points と同じ順 */',
+        '  depths: number[]',
         '}',
         '',
         f'export const SEABED_SIZE = {SIZE}',
@@ -226,6 +236,7 @@ def main():
         b = s['box']
         lines.append(f"    box: {{ north: {b['north']}, south: {b['south']}, west: {b['west']}, east: {b['east']} }},")
         lines.append(f"    points: {json.dumps(s['points'], separators=(',', ':'))},")
+        lines.append(f"    depths: {json.dumps(s['depths'], separators=(',', ':'))},")
         lines.append('  },')
     lines.append('}')
     (ROOT / 'lib' / 'scene' / 'offshoreData.ts').write_text('\n'.join(lines) + '\n', encoding='utf-8')
