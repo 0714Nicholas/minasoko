@@ -29,6 +29,7 @@
 // その海の空の月：高さと、どれだけ欠けているか。
 // 計算は一般的な低精度の天文計算（誤差は 1 度ほど。窓に描くには十分）
 
+import { azimuthOf } from './sun'
 const RAD = Math.PI / 180
 const DAY_MS = 86_400_000
 const J1970 = 2440588
@@ -69,6 +70,8 @@ export function moonEquatorial(ms: number): { ra: number; dec: number; sidereal:
 export type MoonState = {
   /** 高度（度）。マイナスなら地平線の下 */
   altitude: number
+  /** 方位（度。北から時計回り） */
+  azimuth: number
   /** 光っている割合 0..1（0 が新月、1 が満月） */
   illumination: number
   /** 満ちていく途中なら true */
@@ -92,5 +95,5 @@ export function moonState(ms: number, lat: number, lon: number): MoonState {
   )
   const illumination = (1 + Math.cos(inc)) / 2
   const phase = 0.5 + (0.5 * inc * (angle < 0 ? -1 : 1)) / Math.PI
-  return { altitude, illumination, waxing: phase < 0.5 }
+  return { altitude, azimuth: azimuthOf(h, phi, moon.dec), illumination, waxing: phase < 0.5 }
 }

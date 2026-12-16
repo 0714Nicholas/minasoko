@@ -29,7 +29,7 @@
   --line: rgba(255, 255, 255, 0.1);
   --text: rgba(235, 245, 252, 0.94);
   --muted: rgba(235, 245, 252, 0.58);
-  --accent: #8fd8ff;
+  --accent: #e6e6e6;
   --accent-2: #7db8d6;
 }
 
@@ -337,8 +337,8 @@ textarea {
 }
 
 .btn-accent {
-  border-color: rgba(143, 216, 255, 0.18);
-  background: rgba(143, 216, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.09);
   color: #eef9ff;
 }
 
@@ -379,8 +379,8 @@ textarea {
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: rgba(143, 216, 255, 0.82);
-  box-shadow: 0 0 12px rgba(143, 216, 255, 0.42);
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 0 12px rgba(255, 255, 255, 0.42);
 }
 
 
@@ -393,7 +393,7 @@ textarea {
   border-radius: 22px;
   border: 1px solid rgba(255, 255, 255, 0.06);
   background:
-    radial-gradient(circle at 50% 0%, rgba(143, 216, 255, 0.06), transparent 30%),
+    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.06), transparent 30%),
     rgba(255, 255, 255, 0.02);
   padding: 18px;
 }
@@ -401,7 +401,7 @@ textarea {
 .letter-stage.received {
   min-height: 320px;
   background:
-    radial-gradient(circle at 50% 0%, rgba(143, 216, 255, 0.08), transparent 35%),
+    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.08), transparent 35%),
     rgba(255, 255, 255, 0.02);
 }
 
@@ -425,7 +425,7 @@ textarea {
 .meter-fill {
   height: 100%;
   border-radius: 999px;
-  background: rgba(143, 216, 255, 0.85);
+  background: rgba(255, 255, 255, 0.85);
   transition: width 140ms linear;
 }
 
@@ -496,13 +496,13 @@ textarea {
 }
 
 .inbox-item:hover {
-  border-color: rgba(143, 216, 255, 0.22);
-  background: rgba(143, 216, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .inbox-item.active {
-  border-color: rgba(143, 216, 255, 0.32);
-  background: rgba(143, 216, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.32);
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .inbox-item-title {
@@ -530,8 +530,8 @@ textarea {
   align-items: center;
   gap: 8px;
   border-radius: 999px;
-  border: 1px solid rgba(143, 216, 255, 0.16);
-  background: rgba(143, 216, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
   padding: 6px 12px;
   font-size: 12px;
   color: rgba(232, 246, 255, 0.85);
@@ -542,8 +542,8 @@ textarea {
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: rgba(143, 216, 255, 0.85);
-  box-shadow: 0 0 8px rgba(143, 216, 255, 0.6);
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.6);
 }
 
 
@@ -611,12 +611,12 @@ textarea {
   justify-content: center;
   padding: 18px 36px;
   border-radius: 999px;
-  border: 1px solid rgba(143, 216, 255, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.32);
   background:
     radial-gradient(circle at 50% 50%,
-      rgba(143, 216, 255, 0.16) 0%,
-      rgba(143, 216, 255, 0.04) 60%,
-      rgba(143, 216, 255, 0) 100%),
+      rgba(255, 255, 255, 0.16) 0%,
+      rgba(255, 255, 255, 0.04) 60%,
+      rgba(255, 255, 255, 0) 100%),
     rgba(8, 18, 28, 0.42);
   color: #eaf6ff;
   font-size: 13px;
@@ -631,19 +631,19 @@ textarea {
     opacity 600ms ease;
   transform: translateY(24vh);
   box-shadow:
-    0 0 0 1px rgba(143, 216, 255, 0.08),
+    0 0 0 1px rgba(255, 255, 255, 0.08),
     0 18px 60px rgba(0, 0, 0, 0.35),
-    0 0 60px rgba(143, 216, 255, 0.12);
+    0 0 60px rgba(255, 255, 255, 0.12);
 }
 
 .descend-beacon:hover {
   transform: translateY(24vh) translateY(-1px);
-  border-color: rgba(143, 216, 255, 0.5);
+  border-color: rgba(255, 255, 255, 0.5);
   background:
     radial-gradient(circle at 50% 50%,
-      rgba(143, 216, 255, 0.22) 0%,
-      rgba(143, 216, 255, 0.05) 60%,
-      rgba(143, 216, 255, 0) 100%),
+      rgba(255, 255, 255, 0.22) 0%,
+      rgba(255, 255, 255, 0.05) 60%,
+      rgba(255, 255, 255, 0) 100%),
     rgba(8, 18, 28, 0.5);
 }
 
@@ -663,7 +663,7 @@ textarea {
   position: absolute;
   inset: -14px;
   border-radius: 999px;
-  border: 1px solid rgba(143, 216, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   opacity: 0;
   animation: descend-pulse 4.2s ease-in-out infinite;
   pointer-events: none;
@@ -819,12 +819,12 @@ textarea {
   .with-age .inbox-item:hover {
     border-color: color-mix(
       in oklab,
-      rgba(143, 216, 255, 0.22) calc((1 - var(--age-mix, 0)) * 100%),
+      rgba(255, 255, 255, 0.22) calc((1 - var(--age-mix, 0)) * 100%),
       hsl(var(--age-hue, 210), calc(var(--age-sat, 0.5) * 100%), calc(var(--age-lit, 0.7) * 100%))
     );
     background-color: color-mix(
       in oklab,
-      rgba(143, 216, 255, 0.06) calc((1 - var(--age-mix, 0)) * 100%),
+      rgba(255, 255, 255, 0.06) calc((1 - var(--age-mix, 0)) * 100%),
       hsla(var(--age-hue, 210), calc(var(--age-sat, 0.5) * 100%), 18%, 0.28)
     );
   }

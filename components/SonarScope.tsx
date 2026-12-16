@@ -126,20 +126,20 @@ export const SONAR_CSS = `
   /* 掃引線：先端が明るく、後ろへ尾を引く */
   .sonar-sweep {
     position: absolute; inset: 0; border-radius: 50%;
-    background: conic-gradient(from -64deg, rgba(143, 216, 255, 0) 0deg, rgba(143, 216, 255, 0.13) 63deg, rgba(200, 236, 255, 0.42) 64deg, rgba(143, 216, 255, 0) 64.6deg);
+    background: conic-gradient(from -64deg, rgba(255, 255, 255, 0) 0deg, rgba(255, 255, 255, 0.13) 63deg, rgba(200, 236, 255, 0.42) 64deg, rgba(255, 255, 255, 0) 64.6deg);
     animation: sonar-sweep ${SWEEP_SEC}s linear infinite;
   }
   @keyframes sonar-sweep { to { transform: rotate(360deg); } }
-  .sonar-ring { fill: none; stroke: rgba(143, 216, 255, 0.16); stroke-width: 0.45; }
-  .sonar-axis { stroke: rgba(143, 216, 255, 0.08); stroke-width: 0.4; }
-  .sonar-home { fill: rgba(234, 246, 255, 0.7); }
-  .sonar-bearing { stroke: rgba(143, 216, 255, 0.45); stroke-width: 0.45; stroke-dasharray: 1.6 2.2; }
-  .sonar-blip { fill: rgb(190, 232, 255); animation: sonar-blip ${SWEEP_SEC}s linear infinite; }
+  .sonar-ring { fill: none; stroke: rgba(255, 255, 255, 0.16); stroke-width: 0.45; }
+  .sonar-axis { stroke: rgba(255, 255, 255, 0.08); stroke-width: 0.4; }
+  .sonar-home { fill: rgba(236, 236, 236, 0.7); }
+  .sonar-bearing { stroke: rgba(255, 255, 255, 0.45); stroke-width: 0.45; stroke-dasharray: 1.6 2.2; }
+  .sonar-blip { fill: rgb(255, 255, 255); animation: sonar-blip ${SWEEP_SEC}s linear infinite; }
   .sonar-blip.is-selected { fill: #fff; }
   @keyframes sonar-blip { 0% { opacity: 1; } 40% { opacity: 0.3; } 100% { opacity: 0.3; } }
-  .sonar-lock { fill: none; stroke: rgba(234, 246, 255, 0.85); stroke-width: 0.5; }
+  .sonar-lock { fill: none; stroke: rgba(236, 236, 236, 0.85); stroke-width: 0.5; }
   .sonar-ping {
-    fill: none; stroke: rgba(143, 216, 255, 0.9); stroke-width: 0.5;
+    fill: none; stroke: rgba(255, 255, 255, 0.9); stroke-width: 0.5;
     transform-box: fill-box; transform-origin: center;
     animation: sonar-ping 2.6s ease-out infinite;
   }

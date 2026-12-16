@@ -3,6 +3,7 @@
 import { useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
+import { lampColour } from '@/lib/scene/light'
 
 const MAX_COMPANIONS = 24
 const GOLDEN_ANGLE = 2.399963
@@ -11,8 +12,10 @@ const CAMERA_Z = 4.5
 const HALF_FOV = (45 / 2) * (Math.PI / 180)
 
 // 一緒に潜っている人の灯り。マリンスノー（青白く落ちていく粒）と区別できるよう、
-// 暖かい色で、その場でゆっくり明滅する（一緒に沈んでいるので、自分から見ると止まって見える）
-export function CompanionLights({ count }: { count: number }) {
+// 暖かい色で、その場でゆっくり明滅する（一緒に沈んでいるので、自分から見ると止まって見える）。
+// 水の中では、灯りの光も、相手までの水を通るあいだに赤から先に吸われるので、遠い人ほど青く見える
+// （画面の 1 を 1 m とする。色は lib/scene/light.ts の水の吸収から出す）
+export function CompanionLights({ count, inWater = true }: { count: number, inWater?: boolean }) {
   const pointsRef = useRef<THREE.Points>(null)
   const alphaRef = useRef(new Float32Array(MAX_COMPANIONS))
 
@@ -52,11 +55,24 @@ export function CompanionLights({ count }: { count: number }) {
     return positions
   }, [aspect])
 
+  // 相手までの水を通ったあとの色（水の外では、そのままの色）
+  const tints = useMemo(() => {
+    const tints = new Float32Array(MAX_COMPANIONS * 3)
+    for (let i = 0; i < MAX_COMPANIONS; i++) {
+      const meters = Math.hypot(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2] - CAMERA_Z)
+      const c = inWater ? lampColour([1, 1, 1], meters) : [1, 1, 1]
+      tints.set(c, i * 3)
+    }
+    return tints
+  }, [positions, inWater])
+
   const shaderArgs = useMemo(() => ({
     uniforms: { uTime: { value: 0 } },
     vertexShader: `
       uniform float uTime;
       attribute vec3 aSeed;
+      attribute vec3 aTint;
+      varying vec3 vTint;
       attribute float aAlpha;
       varying float vAlpha;
 
@@ -73,10 +89,12 @@ export function CompanionLights({ count }: { count: number }) {
         // ゆっくりした呼吸のような明滅
         float breath = 0.75 + 0.25 * sin(uTime * 0.6 * aSeed.y + aSeed.x * 3.0);
         vAlpha = aAlpha * breath;
+        vTint = aTint;
       }
     `,
     fragmentShader: `
       varying float vAlpha;
+      varying vec3 vTint;
 
       void main() {
         vec2 xy = gl_PointCoord.xy - vec2(0.5);
@@ -86,7 +104,7 @@ export function CompanionLights({ count }: { count: number }) {
         float intensity = halo + core;
         if (intensity < 0.002) discard;
         vec3 color = mix(vec3(1.0, 0.78, 0.52), vec3(1.0, 0.95, 0.85), core);
-        gl_FragColor = vec4(color, intensity * vAlpha);
+        gl_FragColor = vec4(color * vTint, intensity * vAlpha);
       }
     `,
     transparent: true,
@@ -109,10 +127,11 @@ export function CompanionLights({ count }: { count: number }) {
   })
 
   return (
-    <points ref={pointsRef} frustumCulled={false}>
-      <bufferGeometry key={aspect.toFixed(2)}>
+    <points ref={pointsRef} frustumCulled={false} renderOrder={101}>
+      <bufferGeometry key={`${aspect.toFixed(2)}-${inWater}`}>
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
         <bufferAttribute attach="attributes-aSeed" args={[seeds, 3]} />
+        <bufferAttribute attach="attributes-aTint" args={[tints, 3]} />
         <bufferAttribute attach="attributes-aAlpha" args={[alphaRef.current, 1]} />
       </bufferGeometry>
       <shaderMaterial args={[shaderArgs]} />

@@ -44,7 +44,7 @@ export function LetterInbox({
       {/* HUD Header */}
       <div style={{ opacity: 0.4, marginBottom: 8, fontSize: 9 }}>[ RESONANCE ]</div>
       <div style={{ marginBottom: 4 }}>Channel: {status}</div>
-      <div style={{ marginBottom: 12, color: presenceCount > 1 ? '#8fd8ff' : 'inherit' }}>
+      <div style={{ marginBottom: 12, color: presenceCount > 1 ? '#e6e6e6' : 'inherit' }}>
         Echoes: {presenceCount} presence
       </div>
 
@@ -60,7 +60,7 @@ export function LetterInbox({
 
       {/* Content Area (Floating) */}
       {activeLetter ? (
-        <div style={{ width: '100%', maxWidth: '300px', marginLeft: 'auto', textAlign: 'left', padding: '12px', borderLeft: '1px solid rgba(143,216,255,0.3)' }}>
+        <div style={{ width: '100%', maxWidth: '300px', marginLeft: 'auto', textAlign: 'left', padding: '12px', borderLeft: '1px solid rgba(255, 255, 255,0.3)' }}>
           <HandwrittenLetter
             animateKey={activeLetter.id}
             text={activeLetter.text}
@@ -70,7 +70,7 @@ export function LetterInbox({
             letterSpacing={1.2}
             className="handwritten-svg"
             strokeColor="rgba(232,246,255,0.8)"
-            glowColor="rgba(143,216,255,0.1)"
+            glowColor="rgba(255, 255, 255,0.1)"
             strokeWidth={1.0}
             onStrokeImpulse={(payload) => {
               onActiveStrokeImpulse(payload.intensity, payload.durationMs)
@@ -96,7 +96,7 @@ export function LetterInbox({
                 const isMine = l.authorId === selfId
                 return (
                   <div key={l.id} onClick={() => onSelectLetter(l)} style={{ cursor: 'pointer', padding: '8px 0', borderBottom: '1px solid rgba(255,255,255,0.1)', textAlign: 'left', display: 'flex', justifyContent: 'space-between', opacity: 0.7 }}>
-                    <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '140px', color: isMine ? '#8fd8ff' : '#fff' }}>
+                    <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '140px', color: isMine ? '#e6e6e6' : '#fff' }}>
                       {l.text}
                     </div>
                     <div style={{ opacity: 0.4 }}>{Math.round(l.depth * 100)}%</div>
@@ -112,7 +112,7 @@ export function LetterInbox({
                 <div style={{ opacity: 0.8 }}>
                   {unreadCount} new signal{unreadCount > 1 ? 's' : ''} detected.
                   <br />
-                  <button className="hud-btn" onClick={() => onSelectLetter(liveLetters[0])} style={{ marginTop: 12, border: '1px solid rgba(143,216,255,0.4)', color: '#8fd8ff' }}>
+                  <button className="hud-btn" onClick={() => onSelectLetter(liveLetters[0])} style={{ marginTop: 12, border: '1px solid rgba(255, 255, 255,0.4)', color: '#e6e6e6' }}>
                     READ SIGNAL
                   </button>
                 </div>

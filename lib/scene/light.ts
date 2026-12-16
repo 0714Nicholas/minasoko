@@ -1,17 +1,27 @@
-// 正直な光（docs/rules-draft.md「光」）。見せ方のために光を足さない。
+// 正直な光（docs/rules-draft.md「光」「青」）。見せ方のために光を足さない。
+import { colourVision, D_LAMBDA, LAMBDAS, SOLAR, toXYZ, xyzToLinearRGB } from './sky'
 //
 // 1. 水面の明るさ（lux）は、その点の太陽の高さ・月の高さと満ち欠け・雲から、おおよその値で決める。
 // 2. 水面で、斜めから来る光ほど跳ね返る（フレネルの式。水の屈折率 1.34）。
-// 3. 水の中では、深さとともに同じ割合で減る。減り方は澄んだ外洋の青い光の値 1 つ（1 m あたり 0.023）。
-//    これで、水面の光の 1% が届く深さが約 200 m になる。その海の本当の濁りのデータは使わない。
+// 3. 水の中では、波長ごとに、深さとともに同じ割合で減る（400〜700 nm の 16 の波長）。
+//    減り方は、水そのものが光を吸う量（Pope & Fry 1997 の測定値）と、水が光を散らばらせる量（Morel 1974 の式）に、
+//    植物プランクトンと、それと一緒にある溶けた有機物の分（Morel & Maritorena 2001 の式。値はおおよそ）を足したもの。
+//    植物プランクトンの量は、外洋のふつうの値（クロロフィル 0.1 mg/m³）ひとつにする。その海の本当の値は、まだ使わない。
+//    水がいちばん吸いにくいのは紫に近い青（420 nm あたり）なので、深いほど、紫がかった深い青だけが残る。
 // 4. 画面の明るさは、光の量の対数にする（人の目は、明るさを対数で感じる）。
 //    昼の水面（10 万 lux）で 1、暗さに慣れた人の目に見えなくなる量（100 万分の 1 lux）で 0。
-//    そのため、昼でも 1,100 m ほどで、夜は 300 m ほどで真っ暗になる。
+//    そのため、昼でも 700 m ほどで、月のない夜は 150 m ほどで真っ暗になる。
 
-const KD_BLUE = 0.023 // 1/m
-// 赤と緑は、青より先に吸われる（色を決めるだけに使う。おおよその値）
-const KD_GREEN = 0.07
-const KD_RED = 0.35
+// 水そのものの吸収（1/m）。Pope & Fry (1997) の表から、20 nm ごとに読んだ値
+const WATER_ABSORPTION = [0.00663, 0.00454, 0.00635, 0.00982, 0.0150, 0.0204, 0.0477, 0.0505, 0.0619, 0.0896, 0.2224, 0.2755, 0.324, 0.41, 0.465, 0.624]
+// 水の散乱（1/m、Morel 1974）。後ろへ散らばる半分だけが、下へ向かう光を減らす
+const WATER_BACKSCATTER = LAMBDAS.map((l) => 0.5 * 0.0038 * Math.pow(400 / l, 4.32))
+// 植物プランクトン（と、一緒にある溶けた有機物）の分：χ(λ)·Chl^e(λ)。Morel & Maritorena (2001) の表から 20 nm ごとに読んだ、おおよその値
+const CHLOROPHYLL = 0.1 // mg/m³（外洋のふつうの値）
+const CHI = [0.110, 0.1125, 0.1078, 0.0950, 0.0835, 0.0682, 0.0567, 0.0468, 0.0397, 0.0375, 0.0397, 0.0356, 0.0327, 0.0356, 0.0526, 0.0215]
+const EXPONENT = [0.668, 0.681, 0.676, 0.663, 0.645, 0.632, 0.623, 0.623, 0.620, 0.650, 0.690, 0.700, 0.720, 0.730, 0.720, 0.600]
+const PLANKTON = CHI.map((c, k) => c * Math.pow(CHLOROPHYLL, EXPONENT[k]))
+const KD = LAMBDAS.map((_, k) => WATER_ABSORPTION[k] + WATER_BACKSCATTER[k] + PLANKTON[k])
 const BRIGHT_LOG = 5 // log10(100,000 lux)
 const DARK_LOG = -6 // log10(0.000001 lux)
 const WATER_N = 1.34
@@ -79,21 +89,58 @@ export type UnderwaterLight = {
   lux: number
   /** 画面の明るさ 0..1（光の量の対数。人の目に見えなくなる量で 0） */
   level: number
-  /** 光の色（深いほど青だけが残る）。いちばん明るい成分を 1 にしたもの */
+  /** 光の色（深いほど青だけが残る）。いちばん明るい成分を 1 にしたもの。暗いと、目には色が見えず灰色になる */
   color: [number, number, number]
+  /** 目が色を感じられる割合 0..1 */
+  colour: number
   /** そのうち月の光の割合 */
   moonShare: number
+}
+
+// 水面の光の、波長ごとの形（lux あたり）。太陽の光と、少し赤い月の光
+const SUN_SHAPE = normalise(SOLAR)
+const MOON_SHAPE = normalise(SOLAR.map((s, k) => s * (LAMBDAS[k] / 550)))
+/**
+ * 光の XYZ を、画面の色（いちばん明るい成分を 1）にする。
+ * 深い水の光は波長の幅がせまく、画面で出せる色の外にある。そのときは、色合いを変えずに、出せるところまで白に寄せる
+ * （負の成分を 0 に切ると、青が紫にずれるため）
+ */
+function screenColour(xyz: [number, number, number]): [number, number, number] {
+  const y = Math.max(1e-12, xyz[1])
+  const lin = xyzToLinearRGB(xyz).map((v) => v / y)
+  const lowest = Math.min(...lin)
+  const k = lowest < 0 ? 1 / (1 - lowest) : 1 // 明るさ 1 の灰色に向けて、負の成分がちょうど 0 になるまで寄せる
+  const fitted = lin.map((v) => 1 + k * (v - 1))
+  const max = Math.max(...fitted, 1e-6)
+  return fitted.map((v) => Math.max(0, v / max)) as [number, number, number]
+}
+
+function normalise(spec: number[]) {
+  const lux = toXYZ(spec)[1]
+  return spec.map((s) => s / lux)
 }
 
 export function underwaterLight(sky: SkyInput, depthM: number): UnderwaterLight {
   const z = Math.max(0, depthM)
   const surface = lightBelowSurface(sky)
-  const lux = surface.lux * Math.exp(-KD_BLUE * z)
+  const spec = LAMBDAS.map((_, k) => surface.lux
+    * ((1 - surface.moonShare) * SUN_SHAPE[k] + surface.moonShare * MOON_SHAPE[k])
+    * Math.exp(-KD[k] * z))
+  const xyz = toXYZ(spec)
+  const lux = xyz[1]
   const level = Math.max(0, Math.min(1, (Math.log10(Math.max(lux, 1e-30)) - DARK_LOG) / (BRIGHT_LOG - DARK_LOG)))
-  // 水面の光の色（白に近い水色）から、赤と、緑の多くが先に吸われ、
-  // 深いところには、いちばん吸われにくい青（475 nm あたり。緑がかった青）だけが残る
-  const r = 0.62 * Math.exp(-(KD_RED - KD_BLUE) * z)
-  const g = 0.6 + (0.84 - 0.6) * Math.exp(-(KD_GREEN - KD_BLUE) * z)
-  const b = 1.0
-  return { lux, level, color: [r, g, b], moonShare: surface.moonShare }
+  // 光の色：波長ごとに残った光を、人の目が感じる色に直したもの（いちばん明るい成分を 1 に）
+  const [r, g, b] = lux > 0 ? screenColour(xyz as [number, number, number]) : [1, 1, 1]
+  // 人の目：薄暗くなると色が薄れ、0.005 cd/m² より暗いと灰色（白い面の明るさを lux / π とみなす）
+  const colour = colourVision(lux / Math.PI)
+  const grey = 0.3 * r + 0.59 * g + 0.11 * b
+  const mix = (c: number) => colour * c + (1 - colour) * grey
+  return { lux, level, color: [mix(r), mix(g), mix(b)], colour, moonShare: surface.moonShare }
+}
+
+/** 水の中を distanceM 進んだ光が、波長ごとにどれだけ残るかで、灯りの色がどう変わるか（白い灯りなら、遠いほど青い） */
+export function lampColour(base: [number, number, number], distanceM: number): [number, number, number] {
+  const spec = LAMBDAS.map((_, k) => SUN_SHAPE[k] * Math.exp(-KD[k] * Math.max(0, distanceM)))
+  const c = screenColour(toXYZ(spec) as [number, number, number])
+  return [base[0] * c[0], base[1] * c[1], base[2] * c[2]]
 }

@@ -37,8 +37,8 @@ export default async function OpengraphImage() {
             flexShrink: 0,
             borderRadius: 9999,
             backgroundImage:
-              'radial-gradient(circle at 34% 28%, rgba(220, 244, 255, 0.95) 0%, rgba(143, 216, 255, 0.55) 9%, rgba(36, 104, 156, 0.75) 32%, rgba(8, 30, 52, 0.95) 64%, #02050a 100%)',
-            boxShadow: '0 0 140px rgba(143, 216, 255, 0.28)',
+              'radial-gradient(circle at 34% 28%, rgba(220, 244, 255, 0.95) 0%, rgba(255, 255, 255, 0.55) 9%, rgba(36, 104, 156, 0.75) 32%, rgba(8, 30, 52, 0.95) 64%, #02050a 100%)',
+            boxShadow: '0 0 140px rgba(255, 255, 255, 0.28)',
           }}
         />
         <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -52,7 +52,7 @@ export default async function OpengraphImage() {
           <div style={{ marginTop: 28, fontSize: 28, color: 'rgba(235, 245, 252, 0.72)' }}>
             {`毎晩${NIGHTLY_HOUR_JST}時、みんなで25分潜る。`}
           </div>
-          <div style={{ marginTop: 40, fontSize: 16, letterSpacing: '0.14em', color: 'rgba(143, 216, 255, 0.7)' }}>
+          <div style={{ marginTop: 40, fontSize: 16, letterSpacing: '0.14em', color: 'rgba(255, 255, 255, 0.7)' }}>
             {`LIVE WEATHER FROM ${PORTS.length} REMOTE SEAS · NO SIGN-UP`}
           </div>
         </div>

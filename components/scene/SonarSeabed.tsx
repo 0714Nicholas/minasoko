@@ -148,7 +148,8 @@ const fragmentShader = `
     float edge = 1.0 - smoothstep(uHalf * 0.8, uHalf, vRadius);
     // 線のほかに、こだまの強さそのもの（本物のソナーの絵と同じ）を、うすく面で見せる
     float a = (line * 1.6 + front * 0.45 + vFacing * 0.14) * env * strength * edge;
-    gl_FragColor = vec4(vec3(0.55, 0.85, 0.95), a);
+    // 音で知った形なので、光の色（青）は付けない。白に近い灰色
+    gl_FragColor = vec4(vec3(0.82, 0.82, 0.80), a);
   }
 `
 
