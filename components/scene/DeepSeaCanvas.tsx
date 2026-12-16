@@ -7,6 +7,7 @@ import { MarineSnow } from './MarineSnow'
 import { ResonanceHeatmap } from './ResonanceHeatmap'
 import { CompanionLights } from './CompanionLights'
 import { SurfaceLight } from './SurfaceLight'
+import { Seabed } from './Seabed'
 import { ChordTint, SoundBubbles, WhaleGlow } from './SoundVisuals'
 
 export interface DeepSeaCanvasProps {
@@ -51,6 +52,8 @@ export interface DeepSeaCanvasProps {
   moonAltitude?: number
   moonIllumination?: number
   moonSide?: number
+  /** いま潜っている海の名前（ports.ts の name）。その海の海底を敷く */
+  seaName?: string | null
 }
 
 export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
@@ -71,6 +74,14 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             sunAltitude={props.sunAltitude}
             moonAltitude={props.moonAltitude}
             moonIllumination={props.moonIllumination}
+          />
+
+          {/* その海のほんとうの海底。潜航の後半に霧の奥から浮かぶ */}
+          <Seabed
+            seaName={props.seaName}
+            progress={props.progress || 0}
+            outro={props.surfaceOutro || 0}
+            sunAltitude={props.sunAltitude}
           />
 
           {/* 聞こえる音を、目にも見せる */}
