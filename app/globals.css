@@ -604,47 +604,41 @@ textarea {
 }
 
 .descend-beacon {
+  /* 潜るボタンは、ことばだけ。枠・すりガラス・光・脈打つ輪は付けない（景色の中で、作り物に見えるため） */
   pointer-events: auto;
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 18px 36px;
+  padding: 18px 36px; /* 押せる広さは残す（見えない） */
+  border: none;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.32);
-  background:
-    radial-gradient(circle at 50% 50%,
-      rgba(255, 255, 255, 0.16) 0%,
-      rgba(255, 255, 255, 0.04) 60%,
-      rgba(255, 255, 255, 0) 100%),
-    rgba(8, 18, 28, 0.42);
-  color: #eaf6ff;
+  background: none;
+  color: rgba(255, 255, 255, 0.88);
   font-size: 13px;
   letter-spacing: 0.38em;
   text-transform: lowercase;
+  text-shadow: 0 1px 3px rgba(2, 8, 16, 0.75), 0 0 22px rgba(2, 8, 16, 0.85);
   cursor: pointer;
-  backdrop-filter: blur(10px);
   transition:
     transform 240ms ease,
-    border-color 240ms ease,
-    background 240ms ease,
+    color 240ms ease,
     opacity 600ms ease;
   transform: translateY(24vh);
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.08),
-    0 18px 60px rgba(0, 0, 0, 0.35),
-    0 0 60px rgba(255, 255, 255, 0.12);
 }
 
-.descend-beacon:hover {
+.descend-beacon:hover,
+.descend-beacon:active {
   transform: translateY(24vh) translateY(-1px);
-  border-color: rgba(255, 255, 255, 0.5);
-  background:
-    radial-gradient(circle at 50% 50%,
-      rgba(255, 255, 255, 0.22) 0%,
-      rgba(255, 255, 255, 0.05) 60%,
-      rgba(255, 255, 255, 0) 100%),
-    rgba(8, 18, 28, 0.5);
+  color: #fff;
+}
+
+/* キーボードで選んだときだけ、下に細い線を出す */
+.descend-beacon:focus-visible { outline: none; }
+.descend-beacon:focus-visible .descend-word {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 8px;
 }
 
 .descend-beacon:disabled {
@@ -655,24 +649,6 @@ textarea {
 .descend-beacon .descend-word {
   position: relative;
   z-index: 2;
-}
-
-/* Soft pulse around the beacon, drawn with ::before so DOM stays clean. */
-.descend-beacon::before {
-  content: '';
-  position: absolute;
-  inset: -14px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  opacity: 0;
-  animation: descend-pulse 4.2s ease-in-out infinite;
-  pointer-events: none;
-}
-
-@keyframes descend-pulse {
-  0%   { opacity: 0;    transform: scale(0.98); }
-  40%  { opacity: 0.55; transform: scale(1.04); }
-  100% { opacity: 0;    transform: scale(1.12); }
 }
 
 /* Leaving animation, applied briefly before React unmounts the beacon. */
@@ -713,8 +689,7 @@ textarea {
     transition: none !important;
   }
 
-  .descend-beacon,
-  .descend-beacon::before {
+  .descend-beacon {
     animation: none !important;
     transition: none !important;
   }
