@@ -22,9 +22,36 @@ export type ScheduleState = {
   port: FathomPort
   /** その潜航で潜る点（沖の公海） */
   point: { lat: number; lon: number }
+  /** その点の海底の水深（m） */
+  seabedDepth: number
+  /**
+   * いま居る海。潜航中はその潜航の海、休憩中は終えたばかりの潜航の海（休憩は、その海底で過ごす）。
+   * startsAt はその潜航の開始時刻
+   */
+  here: { startsAt: number; port: FathomPort; point: { lat: number; lon: number }; seabedDepth: number }
+}
+
+/** いま居る海の、いまの水深（m）。潜航中は沈んでいく途中、休憩中は海底 */
+export function scheduledDepth(state: ScheduleState): number {
+  return state.phase === 'diving' ? sinkingDepth(state.elapsedInPhase, state.seabedDepth) : state.here.seabedDepth
+}
+
+// 沈み方：24 分は同じ速さで沈み、最後の 1 分で速さを 0 まで落として、25 分ちょうどで海底に着く
+const LANDING_MS = 60 * 1000
+export function sinkingDepth(elapsedMs: number, seabedDepth: number): number {
+  const t = Math.max(0, Math.min(SCHEDULED_DIVE_MS, elapsedMs))
+  const cruise = SCHEDULED_DIVE_MS - LANDING_MS
+  const speed = seabedDepth / (cruise + LANDING_MS / 2) // m/ms
+  if (t <= cruise) return speed * t
+  const s = t - cruise
+  return speed * cruise + speed * (s - (s * s) / (2 * LANDING_MS))
 }
 
 // 海は潜航ごとに、潜り始める時刻の月で決まる（lib/schedule/moonSea.ts）
+
+function pick(sea: ReturnType<typeof seaForDive>) {
+  return { port: sea.port, point: sea.point, seabedDepth: sea.seabedDepth }
+}
 
 export function getScheduleState(now: number = Date.now()): ScheduleState {
   const slotStart = Math.floor(now / SLOT_MS) * SLOT_MS
@@ -38,6 +65,8 @@ export function getScheduleState(now: number = Date.now()): ScheduleState {
       diveStartsAt: slotStart,
       port: seaForDive(slotStart).port,
       point: seaForDive(slotStart).point,
+      seabedDepth: seaForDive(slotStart).seabedDepth,
+      here: { startsAt: slotStart, ...pick(seaForDive(slotStart)) },
     }
   }
 
@@ -49,6 +78,8 @@ export function getScheduleState(now: number = Date.now()): ScheduleState {
     diveStartsAt: nextDive,
     port: seaForDive(nextDive).port,
     point: seaForDive(nextDive).point,
+    seabedDepth: seaForDive(nextDive).seabedDepth,
+    here: { startsAt: slotStart, ...pick(seaForDive(slotStart)) },
   }
 }
 

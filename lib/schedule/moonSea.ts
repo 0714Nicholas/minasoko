@@ -10,6 +10,8 @@ export type DiveSea = {
   port: FathomPort
   /** 潜る点（沖の公海） */
   point: { lat: number; lon: number }
+  /** その点の海底の水深（m、GEBCO 2026 Grid） */
+  seabedDepth: number
   /** その点の月の出が、潜り始める時刻の何分前（-）・何分後（+）か。前後 3 時間に月の出がなければ null */
   moonriseOffsetMin: number | null
 }
@@ -19,7 +21,7 @@ const SPAN_MIN = 180 // 前後 3 時間の中から月の出を探す
 const STEP_MIN = 5 // 5 分ごとに月の高さを見て、そのあいだは直線でつなぐ
 const SAMPLES = (2 * SPAN_MIN) / STEP_MIN + 1
 
-type Candidate = { port: FathomPort; lat: number; lon: number; sinLat: number; cosLat: number }
+type Candidate = { port: FathomPort; lat: number; lon: number; depth: number; sinLat: number; cosLat: number }
 
 let candidates: Candidate[] | null = null
 function allCandidates(): Candidate[] {
@@ -30,17 +32,23 @@ function allCandidates(): Candidate[] {
     if (!sea) continue
     for (let i = 0; i < sea.points.length; i += 2) {
       const lat = sea.points[i], lon = sea.points[i + 1]
-      list.push({ port, lat, lon, sinLat: Math.sin(lat * RAD), cosLat: Math.cos(lat * RAD) })
+      list.push({ port, lat, lon, depth: sea.depths[i / 2], sinLat: Math.sin(lat * RAD), cosLat: Math.cos(lat * RAD) })
     }
   }
   candidates = list
   return list
 }
 
-/** ひとりで潜るときの点：その港からいちばん近い公海の点 */
+/** ひとりで潜るときの点：その港からいちばん近い公海の点（候補点の最後に入っている） */
 export function nearestOffshorePoint(port: FathomPort): { lat: number; lon: number } {
   const sea = OFFSHORE[port.name]
   return sea ? { lat: sea.nearest[0], lon: sea.nearest[1] } : { lat: port.lat, lon: port.lon }
+}
+
+function nearestCandidate(port: FathomPort): Candidate {
+  const sea = OFFSHORE[port.name]
+  const lat = sea.nearest[0], lon = sea.nearest[1]
+  return { port, lat, lon, depth: sea.depths[sea.depths.length - 1], sinLat: Math.sin(lat * RAD), cosLat: Math.cos(lat * RAD) }
 }
 
 function choose(startMs: number): DiveSea {
@@ -75,10 +83,11 @@ function choose(startMs: number): DiveSea {
     const alt = Math.abs(c.sinLat * sinDec[k0] + c.cosLat * cosDec[k0] * Math.cos(hourAt0[k0] + lonRad) - sinRise)
     if (alt < fallbackAlt) { fallbackAlt = alt; fallback = c }
   }
-  const chosen = best ?? fallback ?? { port: PORTS[0], ...nearestOffshorePoint(PORTS[0]) }
+  const chosen = best ?? fallback ?? nearestCandidate(PORTS[0])
   return {
     port: chosen.port,
     point: { lat: chosen.lat, lon: chosen.lon },
+    seabedDepth: chosen.depth,
     moonriseOffsetMin: best ? Math.round(bestOffset) : null,
   }
 }
