@@ -24,11 +24,13 @@ export type ScheduleState = {
   point: { lat: number; lon: number }
   /** その点の海底の水深（m） */
   seabedDepth: number
+  /** その点が、その海の候補点の何番目か */
+  pointIndex: number
   /**
    * いま居る海。潜航中はその潜航の海、休憩中は終えたばかりの潜航の海（休憩は、その海底で過ごす）。
    * startsAt はその潜航の開始時刻
    */
-  here: { startsAt: number; port: FathomPort; point: { lat: number; lon: number }; seabedDepth: number }
+  here: { startsAt: number; port: FathomPort; point: { lat: number; lon: number }; seabedDepth: number; pointIndex: number }
 }
 
 /** いま居る海の、いまの水深（m）。潜航中は沈んでいく途中、休憩中は海底 */
@@ -50,7 +52,7 @@ export function sinkingDepth(elapsedMs: number, seabedDepth: number): number {
 // 海は潜航ごとに、潜り始める時刻の月で決まる（lib/schedule/moonSea.ts）
 
 function pick(sea: ReturnType<typeof seaForDive>) {
-  return { port: sea.port, point: sea.point, seabedDepth: sea.seabedDepth }
+  return { port: sea.port, point: sea.point, seabedDepth: sea.seabedDepth, pointIndex: sea.pointIndex }
 }
 
 export function getScheduleState(now: number = Date.now()): ScheduleState {
@@ -66,6 +68,7 @@ export function getScheduleState(now: number = Date.now()): ScheduleState {
       port: seaForDive(slotStart).port,
       point: seaForDive(slotStart).point,
       seabedDepth: seaForDive(slotStart).seabedDepth,
+      pointIndex: seaForDive(slotStart).pointIndex,
       here: { startsAt: slotStart, ...pick(seaForDive(slotStart)) },
     }
   }
@@ -79,6 +82,7 @@ export function getScheduleState(now: number = Date.now()): ScheduleState {
     port: seaForDive(nextDive).port,
     point: seaForDive(nextDive).point,
     seabedDepth: seaForDive(nextDive).seabedDepth,
+    pointIndex: seaForDive(nextDive).pointIndex,
     here: { startsAt: slotStart, ...pick(seaForDive(slotStart)) },
   }
 }

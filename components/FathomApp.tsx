@@ -18,6 +18,8 @@ import { useFathomMemory } from '@/hooks/useFathomMemory'
 
 import { PORTS } from '@/lib/scene/ports'
 import { nearestOffshorePoint } from '@/lib/schedule/moonSea'
+import { underwaterLight } from '@/lib/scene/light'
+import { pingIntervalMs } from '@/lib/scene/sonar'
 import { SONAR_CSS, SonarScope, bearingFromJapan, portsByBearing } from '@/components/SonarScope'
 import { createRoomId, readRoomFromUrl, roomChannelId, roomInviteUrl, writeRoomToUrl } from '@/lib/room'
 import { SITE_NAME, SITE_TAGLINE } from '@/lib/site'
@@ -909,7 +911,7 @@ export function FathomApp() {
   const schedule = useDiveSchedule(scheduleActive)
   // 定時潜航の休憩は、潜り終えた海の海底で過ごす。そのあいだは、次の海ではなく、いま居る海のまま
   const restingOnSeabed = fathomMode === 'scheduled' && hasDescended && sessionPhase === 'interval'
-  const scheduledSea = restingOnSeabed ? schedule.here : { startsAt: schedule.diveStartsAt, port: schedule.port, point: schedule.point, seabedDepth: schedule.seabedDepth }
+  const scheduledSea = restingOnSeabed ? schedule.here : { startsAt: schedule.diveStartsAt, port: schedule.port, point: schedule.point, seabedDepth: schedule.seabedDepth, pointIndex: schedule.pointIndex }
   useEffect(() => {
     if (scheduleActive) setCity(scheduledSea.port.query)
   }, [scheduleActive, scheduledSea.port.query])
@@ -967,6 +969,20 @@ export function FathomApp() {
   const surfaceOutro = 0
   // いま居る海の、いまの水深（m）。定時潜航で潜っている人だけ
   const depthMeters = fathomMode === 'scheduled' && hasDescended && !scheduledWaiting ? scheduledDepth(schedule) : null
+  // 正直な光：その点の空と、いまの水深だけで決まる（みんなで潜っているときだけ）
+  const honestLight = depthMeters != null && data
+    ? underwaterLight({
+      sunAltitude,
+      moonAltitude: moon?.altitude ?? -90,
+      moonIllumination: moon?.illumination ?? 0,
+      clouds,
+    }, depthMeters)
+    : null
+  // ソナー：その潜航の始まりから一定の間隔で音を出す（同じ潜航の人は全員同じ時刻）
+  const [pingMs] = useState(() => pingIntervalMs())
+  const sonar = depthMeters != null
+    ? { epochMs: scheduledSea.startsAt, intervalMs: pingMs, depthM: depthMeters, seabedM: scheduledSea.seabedDepth, pointIndex: scheduledSea.pointIndex }
+    : null
   // 休憩の最後の 30 秒で暗くなり、次の潜航は次の海の水面から始まる
   const nextDiveFade = restingOnSeabed && schedule.phase === 'surfacing'
     ? Math.max(0, Math.min(1, 1 - schedule.remainingInPhase / 30_000))
@@ -987,6 +1003,7 @@ export function FathomApp() {
     onSeabed: fathomMode === 'scheduled',
     focusMix: fathomMode === 'scheduled' || fathomMode === 'first',
     diveFraction: scheduledDiveFraction,
+    sonar,
     seaName: fathomMode === 'scheduled' ? scheduledSea.port.name : (PORTS.find((p) => p.query === city)?.name ?? city),
     harmonyEpoch: fathomMode === 'scheduled' ? scheduledSea.startsAt : soloStartedAt,
     sunAltitude: data ? sunAltitude : undefined,
@@ -1459,6 +1476,8 @@ export function FathomApp() {
           surfacePulse={surfacePulse}
           seaName={currentPortName}
           seaPoint={divePoint}
+          light={honestLight}
+          sonar={sonar}
         />
       </div>
 

@@ -6,7 +6,12 @@ import * as THREE from 'three'
 
 export function MarineSnow({ 
   variant = 'near', progress = 0, descent = 0, windSpeed = 0, rainAmount = 0, clouds = 0,
-  isSuspended = false, resonancePulse = 0 
+  isSuspended = false, resonancePulse = 0, lightLevel = 1,
+}: {
+  variant?: 'near' | 'far', progress?: number, descent?: number, windSpeed?: number, rainAmount?: number, clouds?: number,
+  isSuspended?: boolean, resonancePulse?: number,
+  /** 正直な光の明るさ 0..1（lib/scene/light.ts）。雪は光を受けて見えるので、暗いところでは見えない */
+  lightLevel?: number,
 }) {
   const pointsRef = useRef<THREE.Points>(null)
   const localTime = useRef(0) 
@@ -135,6 +140,7 @@ export function MarineSnow({
       mat.uniforms.uWind.value = THREE.MathUtils.lerp(mat.uniforms.uWind.value, windSpeed, 0.05)
       mat.uniforms.uDepth.value = THREE.MathUtils.lerp(mat.uniforms.uDepth.value, progress, 0.05)
       mat.uniforms.uBlast.value = blastForce.current
+      mat.uniforms.uOpacity.value = (variant === 'near' ? 0.6 : 0.3) * lightLevel
     }
   })
 

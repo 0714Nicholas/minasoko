@@ -6,6 +6,7 @@ import { weatherToSound } from '@/lib/weather/seaCondition'
 import { createSpacePanner, glide, placeAt, surfaceHeight } from '@/lib/audio/space'
 import { chordAt, midiToHz, seaKey } from '@/lib/audio/harmony'
 import { emitSeaEvent } from '@/lib/scene/seaEvents'
+import { echoDelaySeconds, lastPingAt, type SonarState } from '@/lib/scene/sonar'
 
 export const DEFAULT_MASTER_VOLUME = 0.8
 
@@ -158,6 +159,8 @@ export function useDeepSeaAudio(opts: {
   harmonyEpoch?: number
   /** その海の太陽の高度（度）。夜は和音を暗く、低めにする */
   sunAltitude?: number
+  /** ソナー（みんなで潜るとき）。一定の間隔で音を出し、真下の海底からのこだまを本当の時間で返す */
+  sonar?: SonarState | null
 }) {
   const resting = Boolean(opts.resting)
   // 休憩中は、生き物の音や低音も集中ミックスと同じく控えめにする
@@ -751,6 +754,63 @@ export function useDeepSeaAudio(opts: {
     })
     oscs[oscs.length - 1].onended = () => { out.disconnect(); send.disconnect() }
   }, [focusMix, diveFraction, running, onSeabed])
+
+  // --- ソナー：一定の間隔で短い音を出し、真下の海底から、行って帰る時間のあとにこだまが返る ---
+  const sonarRef = useRef(opts.sonar ?? null)
+  sonarRef.current = opts.sonar ?? null
+  const sonarEpoch = opts.sonar?.epochMs ?? null
+  const sonarInterval = opts.sonar?.intervalMs ?? null
+  useEffect(() => {
+    if (!running || sonarEpoch == null || sonarInterval == null) return
+    let scheduled = -Infinity
+    const tick = () => {
+      const ctx = ctxRef.current
+      const sonar = sonarRef.current
+      if (!ctx || !sonar || !masterGainRef.current || !reverbRef.current) return
+      const now = Date.now()
+      const next = lastPingAt(now, sonar.epochMs, sonar.intervalMs) + sonar.intervalMs
+      // 少し先の音を、音の時計の上で正確な時刻に置いておく
+      if (next - now > 400 || next <= scheduled) return
+      scheduled = next
+      const at = ctx.currentTime + (next - now) / 1000
+      const distance = Math.max(0, sonar.seabedM - sonar.depthM)
+      const root = tonicHzRef.current
+      // 高すぎない音にする（主音の何オクターブか上で、700〜1,400 Hz のあいだ）
+      let freq = root
+      while (freq < 700) freq *= 2
+      const blip = (start: number, gain: number, decay: number, from: { x: number; y: number; z: number } | null, reverb: number) => {
+        const osc = ctx.createOscillator()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(freq, start)
+        const env = ctx.createGain()
+        env.gain.setValueAtTime(0, start)
+        env.gain.linearRampToValueAtTime(gain, start + 0.006)
+        env.gain.exponentialRampToValueAtTime(0.0001, start + decay)
+        osc.connect(env)
+        let out: AudioNode = env
+        if (from && spatialActiveRef.current) {
+          const panner = createSpacePanner(ctx, from)
+          env.connect(panner)
+          out = panner
+        }
+        out.connect(masterGainRef.current!)
+        const send = ctx.createGain()
+        send.gain.value = reverb
+        out.connect(send).connect(reverbRef.current!)
+        osc.start(start)
+        osc.stop(start + decay + 0.1)
+        osc.onended = () => { env.disconnect(); send.disconnect(); out.disconnect() }
+      }
+      // 自分の音（すぐそば）
+      blip(at, 0.03, 0.9, null, 0.35)
+      // こだま：遠いほど小さく、下から返ってくる（7 km より遠い海底はない）
+      const near = 1 - Math.min(distance, 7000) / 7000
+      blip(at + echoDelaySeconds(distance), 0.03 * (0.2 + 0.5 * near), 1.6, { x: 0, y: -3, z: -0.5 }, 0.7)
+    }
+    tick()
+    const id = window.setInterval(tick, 150)
+    return () => window.clearInterval(id)
+  }, [running, sonarEpoch, sonarInterval])
 
   // --- Surface Weather: 突風（強い風ほど頻繁に、大きく揺れる） ---
   useEffect(() => {

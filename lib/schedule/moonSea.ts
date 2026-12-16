@@ -12,6 +12,8 @@ export type DiveSea = {
   point: { lat: number; lon: number }
   /** その点の海底の水深（m、GEBCO 2026 Grid） */
   seabedDepth: number
+  /** その点が、その海の候補点の何番目か（public/seabed/fine/<slug>.bin の何番目の海底か） */
+  pointIndex: number
   /** その点の月の出が、潜り始める時刻の何分前（-）・何分後（+）か。前後 3 時間に月の出がなければ null */
   moonriseOffsetMin: number | null
 }
@@ -21,7 +23,7 @@ const SPAN_MIN = 180 // 前後 3 時間の中から月の出を探す
 const STEP_MIN = 5 // 5 分ごとに月の高さを見て、そのあいだは直線でつなぐ
 const SAMPLES = (2 * SPAN_MIN) / STEP_MIN + 1
 
-type Candidate = { port: FathomPort; lat: number; lon: number; depth: number; sinLat: number; cosLat: number }
+type Candidate = { port: FathomPort; index: number; lat: number; lon: number; depth: number; sinLat: number; cosLat: number }
 
 let candidates: Candidate[] | null = null
 function allCandidates(): Candidate[] {
@@ -32,7 +34,7 @@ function allCandidates(): Candidate[] {
     if (!sea) continue
     for (let i = 0; i < sea.points.length; i += 2) {
       const lat = sea.points[i], lon = sea.points[i + 1]
-      list.push({ port, lat, lon, depth: sea.depths[i / 2], sinLat: Math.sin(lat * RAD), cosLat: Math.cos(lat * RAD) })
+      list.push({ port, index: i / 2, lat, lon, depth: sea.depths[i / 2], sinLat: Math.sin(lat * RAD), cosLat: Math.cos(lat * RAD) })
     }
   }
   candidates = list
@@ -48,7 +50,7 @@ export function nearestOffshorePoint(port: FathomPort): { lat: number; lon: numb
 function nearestCandidate(port: FathomPort): Candidate {
   const sea = OFFSHORE[port.name]
   const lat = sea.nearest[0], lon = sea.nearest[1]
-  return { port, lat, lon, depth: sea.depths[sea.depths.length - 1], sinLat: Math.sin(lat * RAD), cosLat: Math.cos(lat * RAD) }
+  return { port, index: sea.depths.length - 1, lat, lon, depth: sea.depths[sea.depths.length - 1], sinLat: Math.sin(lat * RAD), cosLat: Math.cos(lat * RAD) }
 }
 
 function choose(startMs: number): DiveSea {
@@ -88,6 +90,7 @@ function choose(startMs: number): DiveSea {
     port: chosen.port,
     point: { lat: chosen.lat, lon: chosen.lon },
     seabedDepth: chosen.depth,
+    pointIndex: chosen.index,
     moonriseOffsetMin: best ? Math.round(bestOffset) : null,
   }
 }
