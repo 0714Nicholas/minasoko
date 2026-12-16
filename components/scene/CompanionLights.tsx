@@ -15,7 +15,7 @@ const HALF_FOV = (45 / 2) * (Math.PI / 180)
 // 暖かい色で、その場でゆっくり明滅する（一緒に沈んでいるので、自分から見ると止まって見える）。
 // 水の中では、灯りの光も、相手までの水を通るあいだに赤から先に吸われるので、遠い人ほど青く見える
 // （画面の 1 を 1 m とする。色は lib/scene/light.ts の水の吸収から出す）
-export function CompanionLights({ count, inWater = true }: { count: number, inWater?: boolean }) {
+export function CompanionLights({ count, inWater = true, chlorophyll }: { count: number, inWater?: boolean, chlorophyll?: number }) {
   const pointsRef = useRef<THREE.Points>(null)
   const alphaRef = useRef(new Float32Array(MAX_COMPANIONS))
 
@@ -60,11 +60,11 @@ export function CompanionLights({ count, inWater = true }: { count: number, inWa
     const tints = new Float32Array(MAX_COMPANIONS * 3)
     for (let i = 0; i < MAX_COMPANIONS; i++) {
       const meters = Math.hypot(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2] - CAMERA_Z)
-      const c = inWater ? lampColour([1, 1, 1], meters) : [1, 1, 1]
+      const c = inWater ? lampColour([1, 1, 1], meters, chlorophyll) : [1, 1, 1]
       tints.set(c, i * 3)
     }
     return tints
-  }, [positions, inWater])
+  }, [positions, inWater, chlorophyll])
 
   const shaderArgs = useMemo(() => ({
     uniforms: { uTime: { value: 0 } },

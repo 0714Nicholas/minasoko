@@ -208,6 +208,8 @@ export type SkyInput = {
   viewAzimuth: number
   /** 画面の左右の端の、見ている向きからの角度（度） */
   halfWidthDeg: number
+  /** その海から出てくる光の割合（Rrs、sr⁻¹）。lib/scene/seaColour.ts の RRS_BANDS の波長ごと。ないときは外洋のふつうの値 */
+  rrs?: number[] | null
 }
 
 export const SKY_COLUMNS = 5
@@ -227,6 +229,55 @@ export type SkyView = {
   /** 太陽と月の円盤の色（大気を通ったあと。目に見える色） */
   sunDisc: Vec3
   moonDisc: Vec3
+  /** 海そのものの色（海から出てくる光。目に見える色、sRGB） */
+  seaBody: Vec3
+}
+
+// 海から出てくる光の割合（Rrs）を測った波長と、データが届くまでに使う、外洋のふつうの値（クロロフィル 0.1 mg/m³ のころ）
+const RRS_BANDS = [412, 443, 490, 510, 560, 665]
+const TYPICAL_RRS = [0.0085, 0.0078, 0.0058, 0.0038, 0.0016, 0.0002]
+
+/** 6 つの波長の Rrs を、16 の波長に広げる（あいだは直線でつなぎ、端はとなりの値のまま） */
+function rrsSpectrum(rrs: number[]) {
+  return LAMBDAS.map((l) => {
+    if (l <= RRS_BANDS[0]) return rrs[0]
+    for (let i = 1; i < RRS_BANDS.length; i++) {
+      if (l <= RRS_BANDS[i]) {
+        const f = (l - RRS_BANDS[i - 1]) / (RRS_BANDS[i] - RRS_BANDS[i - 1])
+        return rrs[i - 1] + f * (rrs[i] - rrs[i - 1])
+      }
+    }
+    return rrs[rrs.length - 1]
+  })
+}
+
+/** 海面に降りそそぐ光（波長ごとの放射照度）：まっすぐ届く太陽と月の光と、空からの光 */
+function downwelling(sun: Vec3, moon: Vec3, moonScale: number, out: number[]) {
+  const direct = (dir: Vec3, scale: number, redden: number) => {
+    if (dir[1] <= 0 || scale <= 0) return
+    const tau = opticalDepthToSpace(OBSERVER, dir, 16)
+    if (!tau) return
+    for (let k = 0; k < LAMBDAS.length; k++) out[k] += SOLAR[k] * scale * Math.pow(LAMBDAS[k] / 550, redden) * Math.exp(-tau[k]) * dir[1]
+  }
+  direct(sun, 1, 0)
+  direct(moon, moonScale, MOON_REDDEN)
+  // 空からの光：空を高さ 3 段 × 方角 6 つに分け、それぞれの明るさに、真上からの傾き（cos）と広さを掛けて足す
+  const bands: [number, number][] = [[0, 20], [20, 50], [50, 90]]
+  const sky = new Array(LAMBDAS.length).fill(0)
+  for (const [e1, e2] of bands) {
+    const r = (Math.PI / 180)
+    const weight = (Math.PI / 3) * (Math.sin(e2 * r) ** 2 - Math.sin(e1 * r) ** 2) / 2
+    const e = (e1 + e2) / 2
+    for (let a = 0; a < 6; a++) {
+      const spec = new Array(LAMBDAS.length).fill(0)
+      const view = dirOf(e, a * 60)
+      skySpectrum(view, sun, 1, 0, spec)
+      if (moonScale > 0 && moon[1] > -0.09) skySpectrum(view, moon, moonScale, MOON_REDDEN, spec)
+      for (let k = 0; k < LAMBDAS.length; k++) sky[k] += spec[k] * weight
+    }
+  }
+  // 何度も散らばる分（空の明るさと同じ、おおよその 2 割増し）
+  for (let k = 0; k < LAMBDAS.length; k++) out[k] += sky[k] * 1.2
 }
 
 // 満月が真上にあるときの明るさは、昼の太陽の約 50 万分の 1。欠けるほど急に暗い（光っている割合のおおよそ 3 乗）。
@@ -263,6 +314,15 @@ export function computeSky(input: SkyInput): SkyView {
   let logSum = 0
   for (const c of cells) logSum += Math.log(Math.max(1e-12, seenLuminance(c)))
   const adapt = Math.exp(logSum / cells.length)
+  // 海そのものの色：降りそそぐ光 × 海から出てくる光の割合（Rrs）。空と同じ目で見る
+  const ed = new Array(LAMBDAS.length).fill(0)
+  downwelling(sun, moon, moonScale, ed)
+  const rrs = rrsSpectrum(input.rrs && input.rrs.length === RRS_BANDS.length ? input.rrs : TYPICAL_RRS)
+  const lw = toXYZ(ed.map((e, k) => e * rrs[k])).map((v) => v * cloud) as Vec3
+  // 夜空の光も、同じ割合で返る
+  const meanRrs = rrs.reduce((s, v) => s + v, 0) / rrs.length
+  lw[0] += Math.PI * NIGHT_SKY * meanRrs * 0.9505; lw[1] += Math.PI * NIGHT_SKY * meanRrs; lw[2] += Math.PI * NIGHT_SKY * meanRrs * 1.089
+  const seaBody = eyeDisplay(lw, adapt).rgb
   let horizonLevel = 0, colourSum = 0, n = 0
   for (let j = 0; j < SKY_ROWS; j++) {
     for (let i = 0; i < SKY_COLUMNS; i++) {
@@ -281,6 +341,7 @@ export function computeSky(input: SkyInput): SkyView {
     colour: colourSum / n,
     sunDisc: discColour(sun, 1, 0),
     moonDisc: discColour(moon, moonScale, MOON_REDDEN),
+    seaBody,
   }
 }
 
