@@ -76,6 +76,9 @@ export type MoonState = {
   illumination: number
   /** 満ちていく途中なら true */
   waxing: boolean
+  /** 黄道の北極の高度と方位（度）。月の自転軸はこれと 1.5° しか違わないので、空の上で月の北がどちらを向くかに使う */
+  poleAltitude: number
+  poleAzimuth: number
 }
 
 export function moonState(ms: number, lat: number, lon: number): MoonState {
@@ -95,5 +98,12 @@ export function moonState(ms: number, lat: number, lon: number): MoonState {
   )
   const illumination = (1 + Math.cos(inc)) / 2
   const phase = 0.5 + (0.5 * inc * (angle < 0 ? -1 : 1)) / Math.PI
-  return { altitude, azimuth: azimuthOf(h, phi, moon.dec), illumination, waxing: phase < 0.5 }
+  // 黄道の北極（赤経 18 時、赤緯 66.56°）
+  const poleRa = 270 * RAD, poleDec = 66.56 * RAD
+  const hp = siderealTime(d, RAD * -lon) - poleRa
+  const poleAltitude = Math.asin(Math.sin(phi) * Math.sin(poleDec) + Math.cos(phi) * Math.cos(poleDec) * Math.cos(hp)) / RAD
+  return {
+    altitude, azimuth: azimuthOf(h, phi, moon.dec), illumination, waxing: phase < 0.5,
+    poleAltitude, poleAzimuth: azimuthOf(hp, phi, poleDec),
+  }
 }

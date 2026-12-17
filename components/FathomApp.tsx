@@ -431,6 +431,9 @@ function DataCredit() {
           {/* 海の色の出典（ESA Ocean Colour CCI） */}
           {' · '}
           <span>Ocean colour: <a href="https://climate.esa.int/en/projects/ocean-colour/" target="_blank" rel="noopener noreferrer">ESA OC-CCI v6.0</a></span>
+          {/* 月の表面の明るさの出典（NASA SVS、LRO のカメラ） */}
+          {' · '}
+          <span>Moon: <a href="https://svs.gsfc.nasa.gov/4720" target="_blank" rel="noopener noreferrer">NASA SVS / LROC</a></span>
         </p>
   )
 }
@@ -1223,6 +1226,8 @@ export function FathomApp() {
           moonAzimuth={moon?.azimuth ?? 90}
           moonIllumination={moon?.illumination ?? 0}
           moonSide={moonSide}
+          moonPoleAltitude={moon?.poleAltitude ?? 90}
+          moonPoleAzimuth={moon?.poleAzimuth ?? 0}
           seaName={currentPortName}
           light={honestLight}
           seaColour={seaColour}

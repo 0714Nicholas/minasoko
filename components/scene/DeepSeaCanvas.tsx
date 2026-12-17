@@ -57,6 +57,9 @@ export interface DeepSeaCanvasProps {
   moonAzimuth?: number
   moonIllumination?: number
   moonSide?: number
+  /** 空の上で、月の北が向く先（黄道の北極の高度と方位、度） */
+  moonPoleAltitude?: number
+  moonPoleAzimuth?: number
   /** いま潜っている海の名前（ports.ts の name）。その海の海底をソナーで知る */
   seaName?: string | null
   /** その海のふだんの色と植物プランクトンの量（lib/scene/seaColour.ts）。海面の色と、灯りの色に使う */
