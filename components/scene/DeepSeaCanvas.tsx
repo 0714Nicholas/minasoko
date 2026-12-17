@@ -9,6 +9,8 @@ import type { SeaColour } from '@/lib/scene/seaColour'
 import { MarineSnow } from './MarineSnow'
 import { ResonanceHeatmap } from './ResonanceHeatmap'
 import { CompanionLights } from './CompanionLights'
+import { SeabedFloor } from './SeabedFloor'
+import { OFFSHORE } from '@/lib/scene/offshoreData'
 import { SurfaceLight } from './SurfaceLight'
 import { EntryBubbles, SoundBubbles } from './SoundVisuals'
 import type { UnderwaterLight } from '@/lib/scene/light'
@@ -77,6 +79,21 @@ export interface DeepSeaCanvasProps {
   gaze?: GazeRef
   /** 水面のすぐ下の、正直な光の明るさ 0..1（水の中の背景の明るさを、ここからの比で決める） */
   surfaceLightLevel?: number
+}
+
+const FLAT: [number, number] = [0, 0]
+const slopeCache = new Map<string, [number, number]>()
+/** その点の海底の傾き [東へ, 北へ]（lib/scene/offshoreData.ts）。分からなければ平ら */
+function seabedSlope(seaName: string | null | undefined, pointIndex: number | undefined): [number, number] {
+  if (!seaName || pointIndex == null) return FLAT
+  const key = `${seaName}|${pointIndex}`
+  let s = slopeCache.get(key)
+  if (!s) {
+    const list = OFFSHORE[seaName]?.slopes
+    s = list && list.length > pointIndex * 2 + 1 ? [list[pointIndex * 2], list[pointIndex * 2 + 1]] : FLAT
+    slopeCache.set(key, s)
+  }
+  return s
 }
 
 // 水の中の背景：下を向いて見える水の色（その海から上がってくる光）。
@@ -183,6 +200,17 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             viewAzimuth={props.moonAzimuth ?? 90}
           />
 
+          {/* 灯りに照らされた海底（傾きは、その点の GEBCO の傾き） */}
+          <SeabedFloor
+            gaze={gaze}
+            depthM={props.depthM ?? null}
+            seabedM={props.sonar?.seabedM ?? null}
+            sinkSpeed={props.sinkSpeed ?? 0}
+            slope={seabedSlope(props.seaName, props.sonar?.pointIndex)}
+            viewAzimuth={props.moonAzimuth ?? 90}
+            light={props.light}
+            chlorophyll={props.seaColour?.chlorophyll}
+          />
           <CompanionLights
             count={props.companionCount || 0}
             inWater={!props.atSurface}

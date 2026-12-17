@@ -157,6 +157,10 @@ const BRIGHT_LOG = Math.log10(3e4)
 const DARK_LOG = Math.log10(3e-7)
 const MESOPIC_HIGH = Math.log10(5)
 const MESOPIC_LOW = Math.log10(0.005)
+/** 慣れた目の明るさ（cd/m²）の、見え方の段階 0..1（eyeDisplay と同じ決まり） */
+export function eyeLevel(adapt: number) {
+  return Math.max(0, Math.min(1, (Math.log10(Math.max(adapt, 1e-12)) - DARK_LOG) / (BRIGHT_LOG - DARK_LOG)))
+}
 
 /** 明るさ luminance（cd/m²）に慣れた目が、色を感じられる割合 0..1（0 で灰色） */
 export function colourVision(luminance: number) {
