@@ -3,7 +3,7 @@ export type FathomPort = {
     name: string
     query: string
     label: string
-    /** 港の緯度・経度。目印として、ソナーに日本から見た方角と距離で映す。潜るのはこの沖の公海（offshoreData.ts） */
+    /** 港の緯度・経度。目印として、ソナーに日本から見た方角と距離で映す。潜るのはここから数百 km 先の公海（offshoreData.ts）。画面では、この港から見た方角と距離で言う */
     lat: number
     lon: number
   }
