@@ -1,0 +1,24 @@
+{
+  "name": "minasoko-video",
+  "private": true,
+  "description": "Minasoko の紹介映像（縦 30 秒）。本物のアプリのコマを撮って、Remotion で組む",
+  "scripts": {
+    "capture": "node capture/capture.mjs",
+    "audio": "node capture/audio.mjs",
+    "prestudio": "node scripts/copy-font.mjs",
+    "studio": "remotion studio src/index.ts",
+    "prerender": "node scripts/copy-font.mjs",
+    "render": "remotion render src/index.ts Intro out/minasoko-intro.mp4 --codec=h264 --crf=18 --audio-codec=aac"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.550",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "remotion": "4.0.550"
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "puppeteer-core": "26.2.0",
+    "typescript": "^5"
+  }
+}
