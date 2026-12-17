@@ -1,0 +1,37 @@
+{
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "capturedAt": "2026-12-17T06:11:41.827Z",
+  "clips": {
+    "A": {
+      "frames": 285,
+      "startClock": 1797487905812.3333,
+      "endClock": 1797487915312.3333,
+      "startTitle": "Minasoko（みなそこ）— 世界の果ての海に、みんなで25分潜る",
+      "endTitle": "(0 m) 潜航中 · Minasoko",
+      "caption": "ココス諸島から西へ 660 km の海は、いま曇り空。\n今夜22時、フェロー諸島から西へ 620 km の海へ。月が昇る。"
+    },
+    "B": {
+      "frames": 150,
+      "startClock": 1797488148312.3333,
+      "endClock": 1797488153312.3333,
+      "startTitle": "(2,182 m) 潜航中 · Minasoko",
+      "endTitle": "(2,234 m) 潜航中 · Minasoko",
+      "caption": ""
+    },
+    "C": {
+      "frames": 330,
+      "startClock": 1797488505312.3333,
+      "endClock": 1797488516312.3333,
+      "startTitle": "(5,636 m) 潜航中 · Minasoko",
+      "endTitle": "(5,637 m) 海底 · Minasoko",
+      "caption": ""
+    }
+  },
+  "diveStartClock": 1797487908312.3333,
+  "clickFrames": {
+    "solo": 45,
+    "dive": 75
+  }
+}
