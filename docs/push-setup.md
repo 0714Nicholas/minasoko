@@ -6,10 +6,10 @@
 ## 仕組み
 
 ```
-Supabase の pg_cron（毎時 :25 と :55）
+Supabase の pg_cron（毎時 :00 と :30）
   → https://minasoko.vercel.app/api/push/send を呼ぶ（合言葉付き）
-    → 5 分後に潜航時刻を迎える人を due_push_subscriptions() で探す
-    → その時刻の海と天気を入れて web-push で送る
+    → その時刻を選んだ人を due_push_subscriptions() で探す
+    → 次に始まる潜航の時刻と海と天気を入れて web-push で送る
       → 端末の Service Worker（public/sw.js）が通知を表示する
 ```
 
@@ -55,10 +55,10 @@ create extension if not exists pg_net;
 -- 合言葉は Vault に入れておき、SQL には直接書かない
 select vault.create_secret('ここに合言葉', 'push_cron_secret');
 
--- 毎時 :25 と :55 に、5 分後の潜航の通知を送る（同じ名前で実行し直すと上書きされる）
+-- 毎時 :00 と :30 に、その時刻を選んだ人へ、次の潜航を知らせる（同じ名前で実行し直すと上書きされる）
 select cron.schedule(
   'minasoko-push-reminders',
-  '25,55 * * * *',
+  '0,30 * * * *',
   $$
   select net.http_post(
     url := 'https://minasoko.vercel.app/api/push/send',
@@ -85,7 +85,7 @@ select status_code, content, created from net._http_response order by created de
 ## 5. 試す
 
 1. iPhone では Safari で開き、共有 →「ホーム画面に追加」。追加したアイコンから開く（Safari のままでは通知を受け取れない）
-2. 潜航画面の「毎日 21:00 の潜航を知らせる」を押して許可する
+2. 海底の画面の「毎日 22:00 に、次の潜航を知らせる」を押して許可する
 3. 「試しに送る」を押して、通知が届くか確かめる
 
 ## 止めるとき

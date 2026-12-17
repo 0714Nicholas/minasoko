@@ -3,9 +3,6 @@
 // 未設定のあいだは通知の設定を出さず、今までのタブ内の通知だけを使う
 export const PUSH_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ''
 
-// 潜航の何分前に知らせるか（水面で待つ時間に間に合うように）
-export const REMIND_LEAD_MINUTES = 5
-
 // 送り先として受け付けるプッシュサービス。任意の URL へサーバーから送らせないため
 const PUSH_SERVICE_HOSTS = [
   'fcm.googleapis.com',
@@ -36,7 +33,7 @@ export function isValidTimeZone(timeZone: string): boolean {
   }
 }
 
-// 潜航は :00 と :30 だけなので、30 分刻み（0 = 0:00、1410 = 23:30）
+// 知らせる時刻は、使う人が 30 分刻みで選ぶ（0 = 0:00、1410 = 23:30）。その時刻に「次の潜航」を知らせる
 export function isValidRemindMinute(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 1410 && value % 30 === 0
 }

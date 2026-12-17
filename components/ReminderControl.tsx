@@ -29,7 +29,7 @@ export function ReminderControl({ reminder, suggestedMinute }: {
   if (reminder.state === 'needs-install') {
     return (
       <div className="font-mincho reminder-note">
-        ホーム画面に追加すると、{formatRemindMinute(suggestedMinute)} の潜航を毎晩通知で受け取れます<br />
+        ホーム画面に追加すると、毎晩 {formatRemindMinute(suggestedMinute)} に、次の潜航を通知で受け取れます<br />
         （共有 →「ホーム画面に追加」）
       </div>
     )
@@ -45,7 +45,7 @@ export function ReminderControl({ reminder, suggestedMinute }: {
     return (
       <div className="reminder">
         <div className="font-mincho reminder-status">
-          {days} {formatRemindMinute(reminder.settings.remindMinute)} の潜航を知らせます
+          {days} {formatRemindMinute(reminder.settings.remindMinute)} に、次の潜航を知らせます
         </div>
         <div className="reminder-actions">
           <button type="button" className="hud-btn landing-link-quiet" disabled={reminder.busy} onClick={() => setEditing(true)}>
@@ -92,7 +92,7 @@ export function ReminderControl({ reminder, suggestedMinute }: {
           setEditing(false)
         }}
       >
-        <span className="font-mincho">[ {days} {formatRemindMinute(minute)} の潜航を知らせる ]</span>
+        <span className="font-mincho">[ {days} {formatRemindMinute(minute)} に、次の潜航を知らせる ]</span>
       </button>
       <button
         type="button"
