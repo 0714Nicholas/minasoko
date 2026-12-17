@@ -532,8 +532,10 @@ function ScheduledDiveStage({ schedule, sea, othersDiving, othersWaiting, notify
 
 // ひとりで潜る入口。後ろには、いま潜れば行く海の海面が見える。
 // 海は、みんなで潜るときと同じ決まり（月の出がいちばん近い海）で決まる。選ぶのは長さだけ
-function SoloDiveStage({ port, moonriseOffsetMin, onDescend, onOpenRestore, onBack, isLeaving }: {
+function SoloDiveStage({ port, seaWord, moonriseOffsetMin, onDescend, onOpenRestore, onBack, isLeaving }: {
   port: FathomPort
+  /** その点のいまの海（みんなで潜る入口と同じ決まりのことば）。新しい天気を受け取るまでは null */
+  seaWord: string | null
   /** その点の月の出が、いまの何分前（-）・何分後（+）か */
   moonriseOffsetMin: number | null
   onDescend: (mode: FathomMode) => void
@@ -549,7 +551,12 @@ function SoloDiveStage({ port, moonriseOffsetMin, onDescend, onOpenRestore, onBa
         <div className="nightly-title">
           <span className="phrase">いまなら、</span><span className="phrase">{shortPlaceName(port.label)}の沖へ。</span>
         </div>
-        {moonWord ? <div className="nightly-sub"><span className="phrase">{moonWord}</span></div> : null}
+        {seaWord || moonWord ? (
+          <div className="nightly-sub">
+            {seaWord ? <span className="phrase">いま{seaWord}。</span> : null}
+            {moonWord ? <span className="phrase">{moonWord}</span> : null}
+          </div>
+        ) : null}
       </div>
 
       {/* 海面が見える場所（何も置かない） */}
@@ -1277,6 +1284,7 @@ export function FathomApp() {
       {beaconMounted && landingView === 'solo' ? (
         <SoloDiveStage
           port={soloSea.port}
+          seaWord={seaCaption?.word ?? null}
           moonriseOffsetMin={soloChoice.moonriseOffsetMin}
           onDescend={handleDescend}
           onOpenRestore={() => setShowRestoreModal(true)}
