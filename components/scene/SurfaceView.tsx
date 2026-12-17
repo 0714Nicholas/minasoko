@@ -5,6 +5,8 @@ import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { computeSky, SKY_COLUMNS, SKY_ROWS } from '@/lib/scene/sky'
 import type { DeepSeaCanvasProps } from './DeepSeaCanvas'
+import { swellFromWind } from '@/lib/scene/swell'
+import { LOOK_DOWN, underwaterPitch } from '@/lib/scene/gaze'
 
 // 入口の画面：いま潜っている回の海の、海面に立った眺め（docs/rules-draft.md「入口の画面」）。
 // - 見ている向きは、月の方角（潜る海は月の出で決まるので、潜航の始まりには月が水平線のそばにある）
@@ -13,6 +15,8 @@ import type { DeepSeaCanvasProps } from './DeepSeaCanvas'
 // - 海そのものの色は、その海で人工衛星が測った、海から出てくる光の割合（Rrs）× 降りそそぐ光（lib/scene/sky.ts）
 // - 暗いと、人の目には色が見えない（色の見え方 uColour）
 // 潜ると、水面を抜けて水の中へ入り、そのあとは消える（水の中の景色は、正直な光の決まりで見える）
+// 見ている向き（lib/scene/gaze.ts）も、ここで毎フレーム決めて、水の中のものと分け合う。
+// 潜る瞬間は、水面を抜けながら真下へ傾く。目の前を横切る水面の線は、その海の本当のうねりで傾き、揺れる
 
 // 潜る瞬間と浮上する瞬間の長さ（秒）。水面を抜ける時刻に、FathomApp が水の音を合わせて鳴らす
 export const DIVE_MOMENT_SECONDS = 7.5
@@ -22,6 +26,9 @@ const FOV_DEG = 45 // DeepSeaCanvas のカメラと同じ縦の画角
 const HORIZON_NDC = -0.16 // 水平線を、画面の真ん中より少し下に置く（少し上を見ている）
 const SUN_RADIUS_DEG = 0.27
 const MOON_RADIUS_DEG = 0.26
+// 水面の線を見る距離（m）：顔の前の水面。うねりは波長が数十 m あるので、線はほぼまっすぐのまま傾き、
+// 風の弱い海の短いさざ波だけが、線を細かく揺らす
+const FACE_M = 0.5
 
 const vertexShader = `
   varying vec2 vNdc;
@@ -46,7 +53,6 @@ const fragmentShader = `
   uniform float uStars;   // 星が見える割合
   uniform float uAspect;
   uniform float uTanHalf;
-  uniform float uHorizon;
   uniform float uPixel;   // 1 ピクセルの大きさ（tan の単位）
   uniform sampler2D uSky;
   uniform float uSkyHalf; // 空の表の左右の端の角度（ラジアン）
@@ -63,6 +69,8 @@ const fragmentShader = `
   uniform float uAbyss;
   uniform float uOpacity;
   uniform vec2 uWindDir;
+  uniform float uLook;    // 水平線より上へ向いている角度（ラジアン、下を向くと負）
+  uniform vec3 uLine;     // 水面の線のうねり：振幅 / 距離、波数 × 距離 × 横向きの割合、角振動数
   varying vec2 vNdc;
 
   float hash(vec2 p) {
@@ -104,7 +112,11 @@ const fragmentShader = `
   }
 
   void main() {
-    vec2 p = vec2(vNdc.x * uAspect, vNdc.y - uHorizon) * uTanHalf;
+    // 画面の点を、見ている向きで傾けて、水平な向きを基準にした位置（gnomonic）にする
+    vec2 c = vec2(vNdc.x * uAspect, vNdc.y) * uTanHalf;
+    float cl = cos(uLook), sl = sin(uLook);
+    float fwd = max(cl - c.y * sl, 0.02);
+    vec2 p = vec2(c.x, c.y * cl + sl) / fwd;
     float horizon = sin(uTime * 0.27) * (0.002 + uWind * 0.006);
     float y = p.y - horizon;
     float day = uDay;
@@ -187,7 +199,9 @@ const fragmentShader = `
     // 潜る瞬間・浮上する瞬間：水面を境に、上はいまの空と海、下は水の中
     if (uUnder > 0.001) {
       vec2 q = p * 2.0;
-      float yw = mix(horizon, 0.75, uWater) + uAbyss * 0.8 + sin(q.x * 6.0 + uTime * 1.6) * (0.005 + uWind * 0.012);
+      // 顔の前の水面の、うねりによる高さ（自分もうねりに乗っているので、真ん中との差だけが見える）
+      float swellLine = (cos(uLine.y * p.x - uLine.z * uTime) - cos(-uLine.z * uTime)) * uLine.x * 2.0;
+      float yw = mix(horizon, 0.75, uWater) + uAbyss * 0.8 + swellLine;
       vec3 deep = vec3(0.004, 0.012, 0.02);
       vec3 shallow = mix(vec3(0.04, 0.12, 0.16), vec3(0.10, 0.40, 0.52), day) * (1.0 - uClouds * 0.30);
       float gq = smoothstep(-1.1, 1.3, q.y);
@@ -197,8 +211,8 @@ const fragmentShader = `
       float ripple = pow(noise(q * vec2(6.0, 3.0) + vec2(uTime * 0.35, uTime * 0.2)), 2.0);
       uw += (skyAt(q.x * 0.5, 0.3) * 0.45 + vec3(0.18, 0.32, 0.38) * ripple * 0.5 * day) * ceiling;
       uw = mix(uw, vec3(0.0), uAbyss);
+      // 境目には何も足さない。空と海の色と、水の中の色の違いだけで見える
       vec3 split = mix(col, uw, smoothstep(yw + 0.005, yw - 0.005, q.y));
-      split += vec3(0.5, 0.6, 0.65) * exp(-abs(q.y - yw) * 160.0) * 0.25 * (1.0 - uAbyss) * day;
       col = mix(col, split, uUnder);
     }
 
@@ -235,10 +249,12 @@ export function SurfaceView({
   windSpeed = 0, clouds = 0, rainAmount = 0, snowAmount = 0, fog = 0, sunAltitude = 0, sunAzimuth = 180, seaReady = false,
   divePulse = 0, surfacePulse = 0, windDeg = 0,
   moonAltitude = -90, moonAzimuth = 90, moonIllumination = 0, moonSide = 1, atSurface = true, seaColour = null,
+  landing = 0, gaze,
 }: DeepSeaCanvasProps) {
   const meshRef = useRef<THREE.Mesh>(null)
   const seen = useRef({ dive: divePulse, surface: surfacePulse })
-  const moment = useRef<{ kind: 'dive' | 'surface', start: number } | null>(null)
+  const moment = useRef<{ kind: 'dive' | 'surface', start: number, pitch: number } | null>(null)
+  const pitch = useRef(0)
   const started = useRef(false)
   const { size } = useThree()
   const aspect = size.width / Math.max(1, size.height)
@@ -272,7 +288,7 @@ export function SurfaceView({
     uniforms: {
       ...Object.fromEntries(
         ['uTime', 'uWind', 'uRain', 'uSnow', 'uClouds', 'uFog', 'uReady', 'uDay', 'uColour', 'uStars', 'uAspect', 'uTanHalf',
-          'uHorizon', 'uPixel', 'uSkyHalf', 'uSunOn', 'uMoonOn', 'uMoonIllum', 'uMoonSide', 'uUnder', 'uWater', 'uAbyss', 'uOpacity']
+          'uPixel', 'uSkyHalf', 'uSunOn', 'uMoonOn', 'uMoonIllum', 'uMoonSide', 'uUnder', 'uWater', 'uAbyss', 'uOpacity', 'uLook']
           .map((name) => [name, { value: 0 }]),
       ),
       uSky: { value: texture },
@@ -282,6 +298,7 @@ export function SurfaceView({
       uSunCol: { value: new THREE.Color() },
       uMoonCol: { value: new THREE.Color() },
       uWindDir: { value: new THREE.Vector2(0, 1) },
+      uLine: { value: new THREE.Vector3() },
     },
     vertexShader,
     fragmentShader,
@@ -311,7 +328,6 @@ export function SurfaceView({
     ease('uReady', seaReady ? 1 : 0, 1.3)
     u.uAspect.value = aspect
     u.uTanHalf.value = tanHalf
-    u.uHorizon.value = HORIZON_NDC
     u.uPixel.value = (2 * tanHalf) / Math.max(1, size.height)
     u.uSkyHalf.value = (halfWidthDeg * Math.PI) / 180
     // 太陽と月の位置（見ている向きからの角度を、画面の上の位置にする）
@@ -334,23 +350,38 @@ export function SurfaceView({
 
     // 潜る瞬間：水面を抜けて水の中へ。深みで暗くなり、そのあと消える。浮上する瞬間はその逆
     const t = state.clock.elapsedTime
-    if (divePulse !== seen.current.dive) { seen.current.dive = divePulse; moment.current = { kind: 'dive', start: t } }
-    if (surfacePulse !== seen.current.surface) { seen.current.surface = surfacePulse; moment.current = { kind: 'surface', start: t } }
+    if (divePulse !== seen.current.dive) { seen.current.dive = divePulse; moment.current = { kind: 'dive', start: t, pitch: pitch.current } }
+    if (surfacePulse !== seen.current.surface) { seen.current.surface = surfacePulse; moment.current = { kind: 'surface', start: t, pitch: pitch.current } }
     let under = 0, water = 0, abyss = 0
+    // 見ている向き：水面では水平線、水の中では lib/scene/gaze.ts の決まり
+    let look = atSurface ? 0 : underwaterPitch(landing)
     const m = moment.current
     if (m?.kind === 'dive') {
       const d = clamp01((t - m.start) / DIVE_MOMENT_SECONDS)
       under = sm(d, 0.16, 0.26)
       water = sm(d, 0.18, 0.50)
       abyss = sm(d, 0.40, 0.70)
+      // 水面を抜けてから、真下へ傾く（深みで暗くなるあいだに、真下を向き終える）
+      look = m.pitch + (LOOK_DOWN - m.pitch) * sm(d, 0.30, 0.85)
       if (d >= 1) moment.current = null
     } else if (m?.kind === 'surface') {
       const r2 = clamp01((t - m.start) / SURFACE_MOMENT_SECONDS)
       under = 1 - sm(r2, 0.60, 0.80)
       water = 1 - sm(r2, 0.28, 0.58)
       abyss = 1 - sm(r2, 0.08, 0.30)
+      // 浮かびながら顔を上げ、水面を抜けるときには水平線を見ている
+      look = m.pitch * (1 - sm(r2, 0.0, 0.55))
       if (r2 >= 1) moment.current = null
     }
+    // 潜る瞬間と浮上する瞬間のほかは、ゆっくり向きを変える（着地の進み具合は 1 秒ごとに届くため）
+    pitch.current = m ? look : pitch.current + (look - pitch.current) * Math.min(1, delta * 1.5)
+    if (gaze) gaze.current.pitch = pitch.current
+    // 海面の眺めの真ん中は、水平線より少し上（水平線を画面の真ん中より少し下に置く）。そこから下へ傾ける
+    u.uLook.value = Math.atan(-HORIZON_NDC * tanHalf) - pitch.current
+    // 水面の線のうねり（lib/scene/swell.ts）。画面の横向きに進む成分だけが、線を傾ける
+    const swell = swellFromWind(windSpeed)
+    const across = Math.sin(to - (viewAzimuth * Math.PI) / 180)
+    ;(u.uLine.value as THREE.Vector3).set(swell.amplitude / FACE_M, swell.k * FACE_M * across, swell.omega)
     // 潜り終えたあとは、深みの暗さのまま消えていく（水面の眺めに戻らない）
     if (!atSurface && moment.current == null) { under = 1; water = 1; abyss = 1 }
     u.uUnder.value = under

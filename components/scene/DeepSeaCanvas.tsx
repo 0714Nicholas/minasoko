@@ -1,7 +1,9 @@
 'use client'
 
-import { Suspense } from 'react'
-import { Canvas } from '@react-three/fiber'
+import { Suspense, useRef, type ReactNode } from 'react'
+import { Canvas, useFrame } from '@react-three/fiber'
+import type * as THREE from 'three'
+import type { GazeRef } from '@/lib/scene/gaze'
 import { SurfaceView } from './SurfaceView'
 import type { SeaColour } from '@/lib/scene/seaColour'
 import { MarineSnow } from './MarineSnow'
@@ -67,9 +69,27 @@ export interface DeepSeaCanvasProps {
   depthM?: number | null
   /** いまの沈む速さ（m/秒） */
   sinkSpeed?: number
+  /** 着地の進み具合 0..1（最後の 1 分で 0 → 1、海底では 1）。見ている向きを決める */
+  landing?: number
+  /** 見ている向き（DeepSeaCanvas が作り、海面の眺めが毎フレーム書き込む） */
+  gaze?: GazeRef
+}
+
+const CAMERA_Z = 4.5
+
+// 水の中のものは、みな同じ向きで見る（lib/scene/gaze.ts）。目の位置を軸に、世界のほうを回す
+function Gaze({ gaze, children }: { gaze: GazeRef, children: ReactNode }) {
+  const ref = useRef<THREE.Group>(null)
+  useFrame(() => { if (ref.current) ref.current.rotation.x = gaze.current.pitch })
+  return (
+    <group ref={ref} position={[0, 0, CAMERA_Z]}>
+      <group position={[0, 0, -CAMERA_Z]}>{children}</group>
+    </group>
+  )
 }
 
 export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
+  const gaze = useRef({ pitch: 0 })
   const lightLevel = props.light ? props.light.level : 1
   const lightColor = props.light ? props.light.color : null
   return (
@@ -82,6 +102,7 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
         <fog attach="fog" args={['#02050a', 4, 12]} />
 
         <Suspense fallback={null}>
+          <Gaze gaze={gaze}>
           <SurfaceLight
             progress={props.progress || 0}
             clouds={props.clouds || 0}
@@ -126,16 +147,23 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             viewAzimuth={props.moonAzimuth ?? 90}
           />
 
-          {/* 海面の眺め。水面にいるあいだは水の中のものを覆い、潜ると水を抜けて消える */}
-          <SurfaceView {...props} />
-
-          <CompanionLights count={props.companionCount || 0} inWater={!props.atSurface} chlorophyll={props.seaColour?.chlorophyll} />
+          <CompanionLights
+            count={props.companionCount || 0}
+            inWater={!props.atSurface}
+            chlorophyll={props.seaColour?.chlorophyll}
+            depthM={props.depthM ?? null}
+            seabedM={props.sonar?.seabedM ?? null}
+          />
 
           <ResonanceHeatmap
             latestPulse={props.heatmapPulse}
             progress={props.progress || 0}
             descent={props.descent || 0}
           />
+          </Gaze>
+
+          {/* 海面の眺め。水面にいるあいだは水の中のものを覆い、潜ると水を抜けて消える。見ている向きも、ここで決める */}
+          <SurfaceView {...props} gaze={gaze} />
         </Suspense>
       </Canvas>
     </div>

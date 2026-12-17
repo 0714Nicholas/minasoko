@@ -1,26 +1,44 @@
 'use client'
 
 import { useMemo, useRef } from 'react'
-import { useFrame, useThree } from '@react-three/fiber'
+import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { lampColour } from '@/lib/scene/light'
 
 const MAX_COMPANIONS = 24
-const GOLDEN_ANGLE = 2.399963
-// DeepSeaCanvas のカメラ（z = 4.5、縦の画角 45°）に合わせた値
+const GOLDEN_RATIO = 0.618034
+// DeepSeaCanvas のカメラの位置
 const CAMERA_Z = 4.5
-const HALF_FOV = (45 / 2) * (Math.PI / 180)
+// 海底に着いたときの目の高さ（m）
+const EYE_M = 2
 
 // 一緒に潜っている人の灯り。マリンスノー（青白く落ちていく粒）と区別できるよう、
 // 暖かい色で、その場でゆっくり明滅する（一緒に沈んでいるので、自分から見ると止まって見える）。
 // 水の中では、灯りの光も、相手までの水を通るあいだに赤から先に吸われるので、遠い人ほど青く見える
 // （画面の 1 を 1 m とする。色は lib/scene/light.ts の水の吸収から出す）
-export function CompanionLights({ count, inWater = true, chlorophyll }: { count: number, inWater?: boolean, chlorophyll?: number }) {
+// 並び（docs/rules-draft.md「一緒に潜る人」「見ている向き」）：近すぎたら離れる、だけを決める。
+// 横にも上下にも離れるので、ほかの人は、少し前の、少し下に居る。沈んでいるあいだは真下を見るので、
+// 下の暗がりに灯りが見える。海底に着けば、みな同じ海底に降りて、前のほうに並ぶ
+// 水面にいるあいだは、みな水面に浮かんでいる
+function layout(i: number) {
+  const f = (x: number) => x - Math.floor(x)
+  // 前を中心に、左右 60° のあいだに散らす
+  const bearing = (f(i * GOLDEN_RATIO) - 0.5) * 2 * (Math.PI / 3)
+  // 横の距離 4〜9 m。下へは、真下を見たとき画面に入る深さ（横の距離の約 2.6 倍）
+  const across = 4 + 5 * f(i * 0.381966 + 0.2)
+  const below = across * 2.6 + (i % 3)
+  return { x: Math.sin(bearing) * across, z: CAMERA_Z - Math.cos(bearing) * across, below }
+}
+
+export function CompanionLights({ count, inWater = true, chlorophyll, depthM = null, seabedM = null }: {
+  count: number, inWater?: boolean, chlorophyll?: number,
+  /** いまの水深（m）。水面にいるときは null */
+  depthM?: number | null,
+  /** 海底の深さ（m） */
+  seabedM?: number | null,
+}) {
   const pointsRef = useRef<THREE.Points>(null)
   const alphaRef = useRef(new Float32Array(MAX_COMPANIONS))
-
-  const { size } = useThree()
-  const aspect = size.width / Math.max(1, size.height)
 
   const seeds = useMemo(() => {
     const seeds = new Float32Array(MAX_COMPANIONS * 3)
@@ -32,28 +50,22 @@ export function CompanionLights({ count, inWater = true, chlorophyll }: { count:
     return seeds
   }, [])
 
-  // 黄金角で散らし、自分の灯り（結晶）の輪郭のすぐ外側に、奥行きをずらして置く。
-  // 結晶の後ろに隠れず、画面からもはみ出さないように、画面の縦横比に合わせて計算する（人が増えても既存の灯りは動かない）
+  // どこまで下に居られるか：水面からの深さと、海底までの高さのうち、近いほう（水面にいれば 0）
+  const room = depthM == null || !inWater ? 0
+    : Math.max(0, Math.min(depthM, seabedM == null ? Infinity : seabedM - Math.min(depthM, seabedM - EYE_M)))
+  // 1 m 単位に丸めて、色の計算を減らす
+  const roomStep = Math.round(room)
+
   const positions = useMemo(() => {
     const positions = new Float32Array(MAX_COMPANIONS * 3)
-    const crystalScale = aspect < 1 ? 0.7 : 1.0
     for (let i = 0; i < MAX_COMPANIONS; i++) {
-      const z = -2.5 - (i % 7) * 0.9
-      const dist = CAMERA_Z - z
-      const silhouette = 1.2 * crystalScale * (dist / CAMERA_Z)
-      const halfH = Math.tan(HALF_FOV) * dist * 0.88
-      const halfW = halfH * aspect
-      const r = silhouette * (1.15 + (i % 5) * 0.08)
-      const angle = i * GOLDEN_ANGLE
-      const x = THREE.MathUtils.clamp(Math.cos(angle) * r, -halfW, halfW)
-      let y = Math.sin(angle) * r
-      if (x * x + y * y < r * r) y = (y >= 0 ? 1 : -1) * Math.sqrt(r * r - x * x)
-      positions[i * 3 + 0] = x
-      positions[i * 3 + 1] = THREE.MathUtils.clamp(y, -halfH, halfH)
-      positions[i * 3 + 2] = z
+      const c = layout(i)
+      positions[i * 3 + 0] = c.x
+      positions[i * 3 + 1] = -Math.min(c.below, roomStep)
+      positions[i * 3 + 2] = c.z
     }
     return positions
-  }, [aspect])
+  }, [roomStep])
 
   // 相手までの水を通ったあとの色（水の外では、そのままの色）
   const tints = useMemo(() => {
@@ -128,7 +140,7 @@ export function CompanionLights({ count, inWater = true, chlorophyll }: { count:
 
   return (
     <points ref={pointsRef} frustumCulled={false} renderOrder={101}>
-      <bufferGeometry key={`${aspect.toFixed(2)}-${inWater}`}>
+      <bufferGeometry key={`${roomStep}-${inWater}`}>
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
         <bufferAttribute attach="attributes-aSeed" args={[seeds, 3]} />
         <bufferAttribute attach="attributes-aTint" args={[tints, 3]} />
