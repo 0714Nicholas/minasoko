@@ -1,4 +1,5 @@
 import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js'
+import { canWriteFromBrowser } from './writes'
 
 // crystal_karma（座標ごとの潜行時間と手放した回数）への出入り口。
 // 本番では表を直接読めなくし、座標を 1 つ渡したときだけ、その 1 行を返す関数を通す
@@ -42,6 +43,7 @@ export async function getKarma(
 
 // 初めての座標なら 0 の行を作る
 export async function ensureKarma(client: SupabaseClient, seed: string): Promise<void> {
+  if (!canWriteFromBrowser()) return // 本番のサイトでないときは書き込まない
   const { error } = await client.rpc('ensure_karma', { p_seed: seed })
   if (!isMissingFunction(error)) return
   await client.from('crystal_karma').insert({ seed, total_age_ms: 0, total_releases: 0 })
@@ -53,6 +55,7 @@ export async function saveKarma(
   seed: string,
   values: { totalAgeMs?: number; totalReleases?: number }
 ): Promise<void> {
+  if (!canWriteFromBrowser()) return // 本番のサイトでないときは書き込まない
   const { error } = await client.rpc('save_karma', {
     p_seed: seed,
     p_total_age_ms: values.totalAgeMs ?? null,
