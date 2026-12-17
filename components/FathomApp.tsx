@@ -240,7 +240,9 @@ const hudStyles = `
   .reminder-note { font-size: 10px; opacity: 0.62; letter-spacing: 0.08em; text-align: center; line-height: 1.8; }
   .reminder-message { font-size: 10px; opacity: 0.7; letter-spacing: 0.06em; text-align: center; max-width: 280px; line-height: 1.7; }
 
-  .echo-strip { display: block; color: rgba(255, 255, 255, 0.85); margin-top: 2px; }
+  .echo-strip { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 10px; color: rgba(255, 255, 255, 0.85); margin-top: -2px; }
+  .echo-strip canvas { display: block; }
+  .echo-strip-range { font-size: 10px; letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.6); white-space: nowrap; }
   .hud-clock {
     display: block; padding: 0; margin-bottom: 8px;
     font-size: 13px; letter-spacing: 0.12em; text-transform: none;

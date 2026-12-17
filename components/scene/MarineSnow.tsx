@@ -1,9 +1,10 @@
 'use client'
 
-import { useRef, useMemo } from 'react'
+import { useEffect, useRef, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { orbitRadius, swellFromWind } from '@/lib/scene/swell'
+import { LAMP_BEAM_DEG, LAMP_CANDELA, LAMP_TABLE_SIZE, LAMP_TABLE_STEP_M, LIGHT_BRIGHT_LOG, LIGHT_DARK_LOG, lampTable } from '@/lib/scene/light'
 
 // 雪（マリンスノー）の動きは、本当のものだけで決める（docs/rules-draft.md「雪の動き」）。
 // - 上下：自分が沈むぶんだけ、雪は上へ流れて見える（1 画面単位 = 1 m）。海底に着けば止まる。
@@ -17,7 +18,7 @@ const CAMERA_Z = 4.5 // DeepSeaCanvas のカメラの位置
 
 export function MarineSnow({
   variant = 'near', progress = 0, windSpeed = 0, windDeg = 0, viewAzimuth = 90,
-  resonancePulse = 0, lightLevel = 1, lightColor = null, depthM = null, sinkSpeed = 0,
+  resonancePulse = 0, lightLevel = 1, lightColor = null, lightLux = null, chlorophyll, depthM = null, sinkSpeed = 0,
 }: {
   variant?: 'near' | 'far', progress?: number,
   /** 海面の風の速さ（m/秒）と、吹いてくる向き（度、北が 0） */
@@ -29,6 +30,10 @@ export function MarineSnow({
   lightLevel?: number,
   /** 光の色（lib/scene/light.ts）。雪は、受けている光の色に見える */
   lightColor?: [number, number, number] | null,
+  /** まわりの光の量（lux、lib/scene/light.ts）。渡すと、雪は「まわりの光＋自分の灯り」で照らされる */
+  lightLux?: number | null,
+  /** その海の植物プランクトンの量（灯りの光が水でどう減るか） */
+  chlorophyll?: number,
   /** いまの水深（m）。潜っていないときは null */
   depthM?: number | null,
   /** いまの沈む速さ（m/秒） */
@@ -66,8 +71,18 @@ export function MarineSnow({
       uBlast: { value: 0 },
       uRise: { value: 0 },
       uSwell: { value: new THREE.Vector3(0, 0, 0) },
+      uLit: { value: 0 },
+      uAmbientLux: { value: 0 },
+      uLampCandela: { value: 0 },
+      uLampTable: { value: Array.from({ length: LAMP_TABLE_SIZE }, () => new THREE.Vector4(1, 1, 1, 1)) },
     },
     vertexShader: `
+      uniform float uLit;
+      uniform float uAmbientLux;
+      uniform float uLampCandela;
+      uniform vec4 uLampTable[${LAMP_TABLE_SIZE}];
+      uniform vec3 uColor;
+      varying vec3 vColor;
       uniform float uDepth;
       uniform float uBlast;
       uniform float uRise;
@@ -112,11 +127,32 @@ export function MarineSnow({
         // 目のすぐそば（2.5〜4.5 m より近く）の雪は、ピントが合わず大きくにじむだけなので、うすくする
         float nearFade = smoothstep(2.5, 4.5, distToCamera);
         vAlpha = energyConservation * depthFade * blastFade * wrapFade * nearFade;
+
+        // 照らす光：まわりの光（uAmbientLux）と、自分の灯り（見ている向きを、幅 ${LAMP_BEAM_DEG}° で照らす）。
+        // 灯りの光は距離の 2 乗で弱まり、雪に当たって目に戻るまでの水（往復）で、波長ごとに減って青くなる。
+        // 合わせた光の量を、ほかと同じ決まり（光の量の対数）で、見える明るさにする
+        vColor = uColor;
+        if (uLit > 0.5) {
+          float d = length(mvPosition.xyz);
+          float cosA = -mvPosition.z / max(d, 1e-4);
+          float beam = smoothstep(${Math.cos(((LAMP_BEAM_DEG / 2 + 5) * Math.PI) / 180).toFixed(4)}, ${Math.cos(((LAMP_BEAM_DEG / 2 - 5) * Math.PI) / 180).toFixed(4)}, cosA);
+          float f = clamp(d / ${LAMP_TABLE_STEP_M}.0, 0.0, ${LAMP_TABLE_SIZE - 1}.0 - 0.001);
+          int i0 = int(floor(f));
+          vec4 a = uLampTable[0];
+          vec4 b = uLampTable[1];
+          for (int k = 0; k < ${LAMP_TABLE_SIZE - 1}; k++) { if (k == i0) { a = uLampTable[k]; b = uLampTable[k + 1]; } }
+          vec4 t = mix(a, b, fract(f));
+          float lampLux = uLampCandela / max(d * d, 0.25) * t.w * beam;
+          float total = uAmbientLux + lampLux;
+          float level = clamp((log(max(total, 1e-30)) / log(10.0) - (${LIGHT_DARK_LOG}.0)) / (${LIGHT_BRIGHT_LOG - LIGHT_DARK_LOG}.0), 0.0, 1.0);
+          vColor = (uColor * uAmbientLux + t.rgb * lampLux) / max(total, 1e-30);
+          vAlpha *= level;
+        }
       }
     `,
     fragmentShader: `
       uniform float uOpacity;
-      uniform vec3 uColor;
+      varying vec3 vColor;
       varying float vAlpha;
 
       void main() {
@@ -128,13 +164,21 @@ export function MarineSnow({
 
         if (intensity < 0.001) discard;
 
-        gl_FragColor = vec4(uColor, (intensity + core) * vAlpha * uOpacity);
+        gl_FragColor = vec4(vColor, (intensity + core) * vAlpha * uOpacity);
       }
     `,
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   }), [variant])
+
+  // 灯りの光が水でどう減るかの表（その海の植物プランクトンの量で決まる）
+  useEffect(() => {
+    const table = lampTable(chlorophyll)
+    const mat = pointsRef.current?.material as THREE.ShaderMaterial | undefined
+    if (!mat) return
+    ;(mat.uniforms.uLampTable.value as THREE.Vector4[]).forEach((v, i) => v.set(table[i * 4], table[i * 4 + 1], table[i * 4 + 2], table[i * 4 + 3]))
+  }, [chlorophyll])
 
   useFrame((_, delta) => {
     if (resonancePulse > prevPulse.current) {
@@ -168,7 +212,12 @@ export function MarineSnow({
       ;(mat.uniforms.uSwell.value as THREE.Vector3).set(along * Math.sin(toward), radius * Math.sin(phase), -along * Math.cos(toward))
       mat.uniforms.uDepth.value = THREE.MathUtils.lerp(mat.uniforms.uDepth.value, progress, 0.05)
       mat.uniforms.uBlast.value = blastForce.current
-      mat.uniforms.uOpacity.value = (variant === 'near' ? 0.6 : 0.3) * lightLevel
+      // 光の量が分かるとき（水の中）は、明るさを雪ごとに求める（自分の灯りを含む）。分からないときは、まわりの明るさだけ
+      const lit = lightLux != null && depthM != null
+      mat.uniforms.uLit.value = lit ? 1 : 0
+      mat.uniforms.uAmbientLux.value = lightLux ?? 0
+      mat.uniforms.uLampCandela.value = LAMP_CANDELA
+      mat.uniforms.uOpacity.value = (variant === 'near' ? 0.6 : 0.3) * (lit ? 1 : lightLevel)
       if (lightColor) (mat.uniforms.uColor.value as THREE.Color).setRGB(lightColor[0], lightColor[1], lightColor[2])
       else (mat.uniforms.uColor.value as THREE.Color).setRGB(0.85, 0.95, 1.0)
     }

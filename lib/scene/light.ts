@@ -151,3 +151,34 @@ export function lampColour(base: [number, number, number], distanceM: number, ch
   const c = screenColour(toXYZ(spec) as [number, number, number])
   return [base[0] * c[0], base[1] * c[1], base[2] * c[2]]
 }
+
+// --- 自分の灯り（docs/rules-draft.md「自分の灯り」） ---
+// 潜る人はみな灯りを持っていて、見ている向きを照らす。強さと幅は作り手が決めた値で、
+// ふつうの潜水用ライト（1,000 ルーメンを、幅 60° に）と同じくらいにする
+export const LAMP_LUMENS = 1000
+export const LAMP_BEAM_DEG = 60
+/** 灯りの真ん中の光度（カンデラ）。光を幅 60° の円すいに均一に出すとみなす */
+export const LAMP_CANDELA = LAMP_LUMENS / (2 * Math.PI * (1 - Math.cos((LAMP_BEAM_DEG / 2) * Math.PI / 180)))
+export const LIGHT_DARK_LOG = DARK_LOG
+export const LIGHT_BRIGHT_LOG = BRIGHT_LOG
+/** 表の刻み（m）と数 */
+export const LAMP_TABLE_STEP_M = 2
+export const LAMP_TABLE_SIZE = 16
+
+/**
+ * 灯りの光が、距離 d の雪に当たって目に戻ってくるまで（水の中を 2d 進む）に、どれだけ残るか。
+ * d = 0, 2, 4, … 30 m の表で、ひとつぶん 4 つの数：色（いちばん明るい成分を 1）と、明るさの残る割合。
+ * 減り方は、空から来る光と同じ水の決まり（波長ごと）。白い灯りなので、遠いほど青い
+ */
+export function lampTable(chlorophyll: number = TYPICAL_CHLOROPHYLL): Float32Array {
+  const KD = chlorophyll === TYPICAL_CHLOROPHYLL ? KD_TYPICAL : kdOf(chlorophyll)
+  const out = new Float32Array(LAMP_TABLE_SIZE * 4)
+  const lux0 = toXYZ(SUN_SHAPE)[1]
+  for (let i = 0; i < LAMP_TABLE_SIZE; i++) {
+    const path = 2 * i * LAMP_TABLE_STEP_M
+    const spec = LAMBDAS.map((_, k) => SUN_SHAPE[k] * Math.exp(-KD[k] * path))
+    const xyz = toXYZ(spec) as [number, number, number]
+    out.set([...screenColour(xyz), xyz[1] / lux0], i * 4)
+  }
+  return out
+}
