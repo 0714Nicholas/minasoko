@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { SCHEDULED_BREAK_MS, SCHEDULED_DIVE_MS } from '@/lib/schedule/diveSchedule'
+import { nextDiveStartFrom } from '@/lib/schedule/diveSchedule'
 import {
   dateIn,
   deliver,
@@ -14,23 +14,26 @@ import {
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-const SLOT_MS = SCHEDULED_DIVE_MS + SCHEDULED_BREAK_MS
-// 定期実行が遅れても、潜航の 10 分前より早くは送らない
-const MAX_LEAD_MS = 10 * 60 * 1000
+// 知らせる時刻は 30 分刻み
+const TICK_MS = 30 * 60 * 1000
+// 定期実行が遅れても、選んだ時刻から 10 分より離れては送らない
+const MAX_DRIFT_MS = 10 * 60 * 1000
 
-// Supabase の pg_cron から毎時 :25 と :55 に呼ばれ、5 分後の潜航を知らせる
+// Supabase の pg_cron から毎時 :00 と :30 に呼ばれ、その時刻を選んだ人に「次の潜航」を知らせる
+// （潜航の時刻は海が決めるので、選んだ時刻とは揃わない。知らせるのは、その時刻のあとに始まる最初の潜航）
 export async function POST(req: NextRequest) {
   if (!hasCronSecret(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   if (!isPushConfigured()) return NextResponse.json({ error: 'push not configured' }, { status: 503 })
 
   const now = Date.now()
-  const slot = Math.ceil(now / SLOT_MS) * SLOT_MS
-  if (slot - now > MAX_LEAD_MS) {
-    return NextResponse.json({ ok: true, skipped: 'no dive starts soon', sent: 0 })
+  const tick = Math.round(now / TICK_MS) * TICK_MS
+  if (Math.abs(now - tick) > MAX_DRIFT_MS) {
+    return NextResponse.json({ ok: true, skipped: 'not a reminder time', sent: 0 })
   }
 
   const supabase = getAdminSupabase()!
-  const { data, error } = await supabase.rpc('due_push_subscriptions', { p_slot: new Date(slot).toISOString() })
+  // p_slot は「選んだ時刻」。タイムゾーンごとに現地の時刻と曜日に直して、remind_minute と比べる
+  const { data, error } = await supabase.rpc('due_push_subscriptions', { p_slot: new Date(tick).toISOString() })
   if (error) {
     console.warn('[Minasoko] due subscriptions query failed:', error.message)
     return NextResponse.json({ error: 'query failed' }, { status: 500 })
@@ -38,8 +41,10 @@ export async function POST(req: NextRequest) {
 
   const subscriptions = (data ?? []) as StoredSubscription[]
   if (subscriptions.length === 0) {
-    return NextResponse.json({ ok: true, slot: new Date(slot).toISOString(), sent: 0, gone: 0, failed: 0 })
+    return NextResponse.json({ ok: true, tick: new Date(tick).toISOString(), sent: 0, gone: 0, failed: 0 })
   }
+
+  const slot = nextDiveStartFrom(now)
 
   // 海は全員共通なので、天気は 1 回だけ取る
   const weather = await fetchSlotWeather(req.nextUrl.origin, slot)
@@ -53,7 +58,7 @@ export async function POST(req: NextRequest) {
       sent += 1
       await supabase
         .from('push_subscriptions')
-        .update({ last_sent_on: dateIn(slot, subscription.time_zone) })
+        .update({ last_sent_on: dateIn(tick, subscription.time_zone) })
         .eq('endpoint', subscription.endpoint)
     } else if (result === 'gone') {
       gone += 1
@@ -63,5 +68,5 @@ export async function POST(req: NextRequest) {
     }
   }))
 
-  return NextResponse.json({ ok: true, slot: new Date(slot).toISOString(), sent, gone, failed })
+  return NextResponse.json({ ok: true, tick: new Date(tick).toISOString(), slot: new Date(slot).toISOString(), sent, gone, failed })
 }

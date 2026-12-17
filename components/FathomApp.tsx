@@ -21,17 +21,16 @@ import { pingIntervalMs } from '@/lib/scene/sonar'
 import { SITE_NAME } from '@/lib/site'
 import { setNowPlaying } from '@/lib/audio/backgroundPlayback'
 import {
-  SCHEDULED_DIVE_MS,
   formatClockTime,
-  getNightlyDive, getScheduleState, scheduledDepth, sinkingSpeed,
-  type ScheduleState, LANDING_MS,
+  getScheduleState, landingProgress, scheduledDepth, sinkingSpeed,
+  type ScheduleState,
 } from '@/lib/schedule/diveSchedule'
 import { useDiveSchedule } from '@/hooks/useDiveSchedule'
 import { useDiveLog } from '@/hooks/useDiveLog'
 import { useDiveNotifications, type NotificationState } from '@/hooks/useDiveNotifications'
 import { useOpenedFromPush, usePushReminder } from '@/hooks/usePushReminder'
 import { ReminderControl } from '@/components/ReminderControl'
-import { PUSH_PUBLIC_KEY, localMinuteOfDay } from '@/lib/push/shared'
+import { PUSH_PUBLIC_KEY } from '@/lib/push/shared'
 import { useSelfSeed } from '@/hooks/useSelfSeed'
 
 // 休みの最後の 30 秒で暗くなり、次の海の水面から明けていく
@@ -350,7 +349,7 @@ export function FathomApp() {
   const schedule = useDiveSchedule(true)
   // 休みは、潜り終えた海の海底で過ごす。そのあいだは、次の海ではなく、いま居る海のまま
   const restingOnSeabed = hasDescended && sessionPhase === 'interval'
-  const sea = restingOnSeabed ? schedule.here : { startsAt: schedule.diveStartsAt, port: schedule.port, point: schedule.point, seabedDepth: schedule.seabedDepth, pointIndex: schedule.pointIndex }
+  const sea = restingOnSeabed ? schedule.here : { startsAt: schedule.diveStartsAt, port: schedule.port, point: schedule.point, seabedDepth: schedule.seabedDepth, pointIndex: schedule.pointIndex, diveMs: schedule.diveMs }
   const divePoint = sea.point
   const weatherName = `${sea.port.name} offshore`
   const { data, loading } = useWeather(weatherName, divePoint)
@@ -387,19 +386,18 @@ export function FathomApp() {
 
   // 海底までの進み具合 0..1（音の流れに使う）
   const diveFraction = !hasDescended || scheduledWaiting || sessionPhase !== 'diving' ? null
-    : schedule.phase === 'diving' ? schedule.elapsedInPhase / SCHEDULED_DIVE_MS : null
+    : schedule.phase === 'diving' ? schedule.elapsedInPhase / schedule.diveMs : null
   // 海底に着いて終わるので、最後に水面の光へ戻る演出はしない
   const surfaceOutro = 0
   // いま居る海の、いまの水深（m）。潜っている人だけ。画面には数字で出さない（光の暗さと、ソナーの帯で見せる）
   const depthMeters = !hasDescended || scheduledWaiting ? null : scheduledDepth(schedule)
   // いまの沈む速さ（m/秒）。雪は、この速さで上へ流れて見える（海底では 0）
   const sinkSpeed = depthMeters == null || sessionPhase !== 'diving' ? 0
-    : schedule.phase === 'diving' ? sinkingSpeed(schedule.elapsedInPhase, schedule.seabedDepth) : 0
+    : schedule.phase === 'diving' ? sinkingSpeed(schedule.elapsedInPhase, schedule.seabedDepth, schedule.diveMs) : 0
   // 着地の進み具合 0..1（最後の 1 分で 0 → 1、海底と休みのあいだは 1）。見ている向きを、真下から前へ上げていく
-  const landingFrom = (elapsed: number, diveMs: number) => Math.min(1, Math.max(0, (elapsed - (diveMs - LANDING_MS)) / LANDING_MS))
   const landing = depthMeters == null ? 0
     : sessionPhase !== 'diving' ? 1
-    : schedule.phase === 'diving' ? landingFrom(schedule.elapsedInPhase, SCHEDULED_DIVE_MS) : 1
+    : schedule.phase === 'diving' ? landingProgress(schedule.elapsedInPhase, schedule.diveMs) : 1
   // その点の、いまの月のふだんの海の色と植物プランクトンの量（人工衛星で測った 10 年平均）
   const colourMonth = new Date(sea.startsAt).getUTCMonth() + 1
   const colourKey = `${sea.port.name}|${sea.pointIndex}|${colourMonth}`
@@ -588,8 +586,8 @@ export function FathomApp() {
   // 毎日の潜航通知。オンにすると、タブが裏にあるときの通知も一緒にオンになる
   const reminder = usePushReminder({ seed: selfId, onEnabled: notifications.enable, onDisabled: notifications.disable })
   const joinedScheduled = hasDescended || scheduledWaiting
-  // 勧める時刻（ほかの時刻にも変えられる）
-  const reminderSuggestion = localMinuteOfDay(getNightlyDive().startsAt)
+  // 通知の時刻を選ぶところの初期値（その人の時計で 22:00。ほかの時刻にも変えられる）
+  const reminderSuggestion = 22 * 60
   // 鍵が未設定のあいだは、今までのタブ内の通知だけを出す
   const notifyToggle = PUSH_PUBLIC_KEY ? (
     <ReminderControl reminder={reminder} suggestedMinute={reminderSuggestion} />
@@ -765,7 +763,7 @@ export function FathomApp() {
               <div className={`hud-bottom-left ${visibilityClass(settled, 2)}`}>
                 <EchoStrip
                   startsAt={sea.startsAt}
-                  diveMs={SCHEDULED_DIVE_MS}
+                  diveMs={sea.diveMs}
                   seabedM={sea.seabedDepth}
                   intervalMs={pingMs}
                 />

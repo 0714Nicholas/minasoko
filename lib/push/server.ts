@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { sendNotification, setVapidDetails, WebPushError } from 'web-push'
 import { seaForDive } from '@/lib/schedule/moonSea'
-import { PUSH_PUBLIC_KEY, REMIND_LEAD_MINUTES } from '@/lib/push/shared'
+import { PUSH_PUBLIC_KEY } from '@/lib/push/shared'
 import { SITE_URL } from '@/lib/site'
 import { seaCondition } from '@/lib/weather/seaCondition'
 import { seaPlace } from '@/lib/scene/seaPlace'
@@ -120,9 +120,10 @@ function seaText(slotMs: number, weather: SlotWeather): string {
   return `次の海は ${place}。`
 }
 
+// 選んだ時刻に、その次に始まる潜航を知らせる（潜航の時刻は海が決めるので、選んだ時刻とは揃わない）
 export function reminderMessage(slotMs: number, timeZone: string, weather: SlotWeather): PushMessage {
   return {
-    title: `${clockIn(slotMs, timeZone)} の潜航まであと${REMIND_LEAD_MINUTES}分`,
+    title: `次の潜航は ${clockIn(slotMs, timeZone)}`,
     body: seaText(slotMs, weather),
     url: '/?from=push',
     tag: 'minasoko-reminder',

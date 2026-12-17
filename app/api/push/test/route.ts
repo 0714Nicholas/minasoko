@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { SCHEDULED_BREAK_MS, SCHEDULED_DIVE_MS } from '@/lib/schedule/diveSchedule'
+import { nextDiveStartFrom } from '@/lib/schedule/diveSchedule'
 import {
   deliver,
   fetchSlotWeather,
@@ -12,8 +12,6 @@ import { isAllowedPushEndpoint } from '@/lib/push/shared'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-
-const SLOT_MS = SCHEDULED_DIVE_MS + SCHEDULED_BREAK_MS
 
 // 「試しに送る」。登録済みの通知先にだけ、次の潜航の海を 1 通送る
 export async function POST(req: NextRequest) {
@@ -38,7 +36,7 @@ export async function POST(req: NextRequest) {
   if (!data) return NextResponse.json({ error: 'not subscribed' }, { status: 404 })
 
   const subscription = data as StoredSubscription
-  const slot = Math.ceil(Date.now() / SLOT_MS) * SLOT_MS
+  const slot = nextDiveStartFrom(Date.now())
   const weather = await fetchSlotWeather(req.nextUrl.origin, slot)
   const result = await deliver(subscription, testMessage(slot, subscription.time_zone, weather))
 
