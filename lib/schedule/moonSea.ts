@@ -12,7 +12,7 @@ export type DiveSea = {
   point: { lat: number; lon: number }
   /** その点の海底の水深（m、GEBCO 2026 Grid） */
   seabedDepth: number
-  /** その点が、その海の候補点の何番目か（public/seabed/fine/<slug>.bin の何番目の海底か） */
+  /** その点が、その海の候補点の何番目か（海の色のデータ public/seacolour/<slug>.bin の何番目か） */
   pointIndex: number
   /** その点の月の出が、潜り始める時刻の何分前（-）・何分後（+）か。前後 3 時間に月の出がなければ null */
   moonriseOffsetMin: number | null
