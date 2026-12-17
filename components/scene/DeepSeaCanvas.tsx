@@ -7,8 +7,6 @@ import type { GazeRef } from '@/lib/scene/gaze'
 import { SurfaceView } from './SurfaceView'
 import type { SeaColour } from '@/lib/scene/seaColour'
 import { MarineSnow } from './MarineSnow'
-import { ResonanceHeatmap } from './ResonanceHeatmap'
-import { CompanionLights } from './CompanionLights'
 import { SeabedFloor } from './SeabedFloor'
 import { OFFSHORE } from '@/lib/scene/offshoreData'
 import { SurfaceLight } from './SurfaceLight'
@@ -22,17 +20,11 @@ export interface DeepSeaCanvasProps {
   clouds?: number
   rainAmount?: number
   temp?: number
-  diveTimeMs?: number
-  releaseCount?: number
   sessionPhase?: string
   descent?: number
   isSuspended?: boolean
-  identity?: any
   resonancePulse?: number
   resonanceEnergy?: number
-  heatmapPulse?: any
-  /** 一緒に潜っている（または水面で待っている）自分以外の人数 */
-  companionCount?: number
   /** 浮上直前の 0..1（最後の 1 分で 0 → 1） */
   surfaceOutro?: number
   snowAmount?: number
@@ -210,19 +202,6 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             viewAzimuth={props.moonAzimuth ?? 90}
             light={props.light}
             chlorophyll={props.seaColour?.chlorophyll}
-          />
-          <CompanionLights
-            count={props.companionCount || 0}
-            inWater={!props.atSurface}
-            chlorophyll={props.seaColour?.chlorophyll}
-            depthM={props.depthM ?? null}
-            seabedM={props.sonar?.seabedM ?? null}
-          />
-
-          <ResonanceHeatmap
-            latestPulse={props.heatmapPulse}
-            progress={props.progress || 0}
-            descent={props.descent || 0}
           />
           </Gaze>
 

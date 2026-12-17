@@ -1,7 +1,6 @@
 import { timingSafeEqual } from 'node:crypto'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { sendNotification, setVapidDetails, WebPushError } from 'web-push'
-import { isNightlyDive } from '@/lib/schedule/diveSchedule'
 import { seaForDive } from '@/lib/schedule/moonSea'
 import { PUSH_PUBLIC_KEY, REMIND_LEAD_MINUTES } from '@/lib/push/shared'
 import { SITE_URL } from '@/lib/site'
@@ -113,20 +112,17 @@ export async function fetchSlotWeather(origin: string, slotMs: number): Promise<
   }
 }
 
-// 例：「スヴァールバルから北へ 520 km の海は、いま吹雪。風 12.1 m/s・-9.8°C」
+// 例：「スヴァールバルから北へ 520 km の海は、いま吹雪。」（風や気温の数字は出さない）
 function seaText(slotMs: number, weather: SlotWeather): string {
   const { port, point } = seaForDive(slotMs)
   const place = seaPlace(port, point)
-  if (!weather) return `今日の海は ${place}`
-  const temp = weather.temp != null ? `・${weather.temp.toFixed(1)}°C` : ''
-  const numbers = `風 ${weather.windSpeed.toFixed(1)} m/s${temp}`
-  if (weather.word) return `${place}は、いま${weather.word}。${numbers}`
-  return `今日の海は ${place}。${numbers}`
+  if (weather?.word) return `${place}は、いま${weather.word}。`
+  return `次の海は ${place}。`
 }
 
 export function reminderMessage(slotMs: number, timeZone: string, weather: SlotWeather): PushMessage {
   return {
-    title: `${clockIn(slotMs, timeZone)} の${isNightlyDive(slotMs) ? 'みんなの潜航' : '潜航'}まであと${REMIND_LEAD_MINUTES}分`,
+    title: `${clockIn(slotMs, timeZone)} の潜航まであと${REMIND_LEAD_MINUTES}分`,
     body: seaText(slotMs, weather),
     url: '/?from=push',
     tag: 'minasoko-reminder',

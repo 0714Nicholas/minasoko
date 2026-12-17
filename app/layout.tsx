@@ -23,9 +23,6 @@ export const metadata: Metadata = {
   applicationName: SITE_NAME,
   keywords: [
     '集中タイマー',
-    '瞑想タイマー',
-    '睡眠タイマー',
-    '仮眠',
     '休憩',
     'ポモドーロ',
     '環境音',
