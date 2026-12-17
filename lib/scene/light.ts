@@ -161,13 +161,13 @@ export const LAMP_BEAM_DEG = 60
 export const LAMP_CANDELA = LAMP_LUMENS / (2 * Math.PI * (1 - Math.cos((LAMP_BEAM_DEG / 2) * Math.PI / 180)))
 export const LIGHT_DARK_LOG = DARK_LOG
 export const LIGHT_BRIGHT_LOG = BRIGHT_LOG
-/** 表の刻み（m）と数 */
+/** 表の刻み（m）と数（0〜60 m） */
 export const LAMP_TABLE_STEP_M = 2
-export const LAMP_TABLE_SIZE = 16
+export const LAMP_TABLE_SIZE = 31
 
 /**
  * 灯りの光が、距離 d の雪に当たって目に戻ってくるまで（水の中を 2d 進む）に、どれだけ残るか。
- * d = 0, 2, 4, … 30 m の表で、ひとつぶん 4 つの数：色（いちばん明るい成分を 1）と、明るさの残る割合。
+ * d = 0, 2, 4, … 60 m の表で、ひとつぶん 4 つの数：色（いちばん明るい成分を 1）と、明るさの残る割合。
  * 減り方は、空から来る光と同じ水の決まり（波長ごと）。白い灯りなので、遠いほど青い
  */
 export function lampTable(chlorophyll: number = TYPICAL_CHLOROPHYLL): Float32Array {

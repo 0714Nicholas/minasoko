@@ -15,7 +15,7 @@
           候補点のまわり（南北・東西とも候補点の端から 0.15 度の余白）を Bathymetry / ASCII で切り出したもの。
 
 出力:
-    lib/scene/offshoreData.ts 海ごとの、いちばん近い公海の点、候補点とその水深、海底データの範囲
+    lib/scene/offshoreData.ts 海ごとの、いちばん近い公海の点、候補点とその水深と海底の傾き、海底データの範囲
     （海底は、真下の深さだけを音で知るので、まわりの海底の形は作らない。docs/rules-draft.md「海底（音で知る）」）
 
 公海のデータには法的な効力がない。GEBCO の水深は航海には使えない。ここでは、決まりと景色に使うだけ。
@@ -176,6 +176,20 @@ def bilinear(data, box, lat, lon):
     return out
 
 
+SLOPE_M = 500  # 海底の傾きを測る、候補点から東西・南北それぞれの距離（m）。GEBCO の格子（約 460 m）と同じくらい
+
+
+def seabed_slopes(data, box, plat, plon):
+    """候補点ごとの海底の傾き [東へ, 北へ]：その向きへ 1 m 進むと、何 m 深くなるか（東西・南北に ±SLOPE_M 離れた所の水深の差から）"""
+    km = SLOPE_M / 1000
+    dlat = km / 111.32
+    dlon = km / (111.32 * np.maximum(0.05, np.cos(np.radians(plat))))
+    depth = lambda la, lo: -bilinear(data, box, la, lo)
+    east = (depth(plat, plon + dlon) - depth(plat, plon - dlon)) / (2 * SLOPE_M)
+    north = (depth(plat + dlat, plon) - depth(plat - dlat, plon)) / (2 * SLOPE_M)
+    return np.nan_to_num(east), np.nan_to_num(north)
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
@@ -201,15 +215,18 @@ def main():
         point_depth = np.round(-data[r, c]).astype(int)
         if (point_depth <= 0).any():
             sys.exit(f'{name} の候補点に、海でない所がある')
+        east, north = seabed_slopes(data, box, plat, plon)
         seas.append({
             'name': name,
             'nearest': [round(hs_lat, 3), round(hs_lon, 3)],
             'box': {k: round(v, 4) for k, v in box.items()},
             'points': [v for pair in zip(np.round(plat, 3).tolist(), np.round(plon, 3).tolist()) for v in pair],
             'depths': point_depth.tolist(),
+            'slopes': [round(float(v), 4) for pair in zip(east, north) for v in pair],
         })
         print(f'{name:<20} {len(plat):>4} points  nearest high seas {gc_km(lat, lon, hs_lat, hs_lon):5.0f} km  '
-              f'seabed {int(meters.min()):>5}..{int(meters.max()):>5} m  points {point_depth.min():>5}..{point_depth.max():>5} m')
+              f'points {point_depth.min():>5}..{point_depth.max():>5} m  '
+              f'slope max {np.degrees(np.arctan(np.hypot(east, north))).max():4.1f}°')
 
     lines = [
         '// scripts/make-offshore.py が作るファイル。手で書き換えない',
@@ -226,6 +243,8 @@ def main():
         '  points: number[]',
         '  /** 候補点の水深（m）。points と同じ順 */',
         '  depths: number[]',
+        '  /** 候補点の海底の傾き。[東へ, 北へ, 東へ, 北へ, …]（その向きへ 1 m 進むと何 m 深くなるか） */',
+        '  slopes: number[]',
         '}',
         '',
         f'export const SEABED_SIZE = {SIZE}',
@@ -239,6 +258,7 @@ def main():
         lines.append(f"    box: {{ north: {b['north']}, south: {b['south']}, west: {b['west']}, east: {b['east']} }},")
         lines.append(f"    points: {json.dumps(s['points'], separators=(',', ':'))},")
         lines.append(f"    depths: {json.dumps(s['depths'], separators=(',', ':'))},")
+        lines.append(f"    slopes: {json.dumps(s['slopes'], separators=(',', ':'))},")
         lines.append('  },')
     lines.append('}')
     (ROOT / 'lib' / 'scene' / 'offshoreData.ts').write_text('\n'.join(lines) + '\n', encoding='utf-8')
