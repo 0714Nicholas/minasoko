@@ -1,7 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { DIVE_MOMENT_SECONDS } from '@/components/scene/SurfaceView'
+import { DIVE_MOMENT_SECONDS, ENTRY_AT } from '@/components/scene/SurfaceView'
+import { emitSeaEvent } from '@/lib/scene/seaEvents'
+import { EchoStrip } from '@/components/EchoStrip'
 import { DeepSeaCanvas } from '@/components/scene/DeepSeaCanvas'
 import { useDeepSeaAudio } from '@/hooks/useDeepSeaAudio'
 import {
@@ -238,6 +240,7 @@ const hudStyles = `
   .reminder-note { font-size: 10px; opacity: 0.62; letter-spacing: 0.08em; text-align: center; line-height: 1.8; }
   .reminder-message { font-size: 10px; opacity: 0.7; letter-spacing: 0.06em; text-align: center; max-width: 280px; line-height: 1.7; }
 
+  .echo-strip { display: block; color: rgba(255, 255, 255, 0.85); margin-top: 2px; }
   .hud-clock {
     display: block; padding: 0; margin-bottom: 8px;
     font-size: 13px; letter-spacing: 0.12em; text-transform: none;
@@ -821,6 +824,10 @@ export function FathomApp() {
       clouds,
     }, depthMeters, seaColour?.chlorophyll)
     : null
+  // 水面のすぐ下の光の明るさ（水の中の背景の明るさを、ここからの比で決める）
+  const surfaceLightLevel = data
+    ? underwaterLight({ sunAltitude, moonAltitude: moon?.altitude ?? -90, moonIllumination: moon?.illumination ?? 0, clouds }, 0, seaColour?.chlorophyll).level
+    : 0
   // ソナー：その潜航の始まりから一定の間隔で音を出す（同じ潜航の人は全員同じ時刻。ひとりなら自分の潜り始めから）
   const [pingMs] = useState(() => pingIntervalMs())
   const sonar = depthMeters != null
@@ -952,7 +959,11 @@ export function FathomApp() {
   const [divePulse, setDivePulse] = useState(0)
   const startDiveMoment = useCallback(() => {
     setDivePulse((p) => p + 1)
-    window.setTimeout(triggerSubmerge, DIVE_MOMENT_SECONDS * 1000 * 0.28)
+    // 水に入る時刻に、水の音と、体のまわりの空気が泡になって昇るのを合わせる
+    window.setTimeout(() => {
+      triggerSubmerge()
+      emitSeaEvent({ type: 'entry', count: 60 })
+    }, DIVE_MOMENT_SECONDS * 1000 * ENTRY_AT)
   }, [triggerSubmerge])
 
   // audio は毎レンダー新しいオブジェクトになるため、フェーズが変わった瞬間だけ鳴らす
@@ -1230,6 +1241,7 @@ export function FathomApp() {
           moonPoleAzimuth={moon?.poleAzimuth ?? 0}
           seaName={currentPortName}
           light={honestLight}
+          surfaceLightLevel={surfaceLightLevel}
           seaColour={seaColour}
           sonar={sonar}
           depthM={depthMeters}
@@ -1364,6 +1376,15 @@ export function FathomApp() {
                     {formatDepth(depthMeters)}{sessionPhase !== 'diving' ? '　海底' : ''}
                   </span>
                 </div>
+                {/* 真下の海底までの距離を、音で測る帯 */}
+                {sonar ? (
+                  <EchoStrip
+                    startsAt={sea.startsAt}
+                    diveMs={fathomMode === 'scheduled' ? SCHEDULED_DIVE_MS : length.diveMs}
+                    seabedM={sea.seabedDepth}
+                    intervalMs={pingMs}
+                  />
+                ) : null}
               </div>
             ) : null}
 

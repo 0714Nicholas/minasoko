@@ -4,6 +4,8 @@
 export type SeaEvent =
   /** 泡が昇る音。side は左右（-1 が左、1 が右）、step は泡と泡の間の秒数 */
   | { type: 'bubbles', side: number, count: number, step: number }
+  /** 水に入った瞬間。体のまわりに入っていた空気が、泡になって昇る */
+  | { type: 'entry', count: number }
   /** 鯨の声。x は左右（-1..1）、front は前方なら 1・後方なら 0 に近い */
   | { type: 'whale', x: number, front: number, level: number }
   /** 海の和音が移った。degree は和音の根音が旋法の何度目か（0 が主和音）。-1 は和音が止まったとき */

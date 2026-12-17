@@ -1,8 +1,8 @@
 'use client'
 
-import { Suspense, useRef, type ReactNode } from 'react'
-import { Canvas, useFrame } from '@react-three/fiber'
-import type * as THREE from 'three'
+import { Suspense, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import * as THREE from 'three'
 import type { GazeRef } from '@/lib/scene/gaze'
 import { SurfaceView } from './SurfaceView'
 import type { SeaColour } from '@/lib/scene/seaColour'
@@ -10,8 +10,7 @@ import { MarineSnow } from './MarineSnow'
 import { ResonanceHeatmap } from './ResonanceHeatmap'
 import { CompanionLights } from './CompanionLights'
 import { SurfaceLight } from './SurfaceLight'
-import { SoundBubbles } from './SoundVisuals'
-import { SonarSeabed } from './SonarSeabed'
+import { EntryBubbles, SoundBubbles } from './SoundVisuals'
 import type { UnderwaterLight } from '@/lib/scene/light'
 import type { SonarState } from '@/lib/scene/sonar'
 
@@ -66,7 +65,7 @@ export interface DeepSeaCanvasProps {
   seaColour?: SeaColour | null
   /** 正直な光。渡すと、光を受けて見えるものは、この明るさでしか見えない */
   light?: UnderwaterLight | null
-  /** ソナー。渡すと、海底は光ではなく、音が届いた所だけ見える */
+  /** ソナー（音を出す時刻と、海底の深さ）。海底は、画面の左下の帯（EchoStrip）で音で知る */
   sonar?: (SonarState & { pointIndex: number }) | null
   /** いまの水深（m）。潜っていないときは null */
   depthM?: number | null
@@ -76,6 +75,37 @@ export interface DeepSeaCanvasProps {
   landing?: number
   /** 見ている向き（DeepSeaCanvas が作り、海面の眺めが毎フレーム書き込む） */
   gaze?: GazeRef
+  /** 水面のすぐ下の、正直な光の明るさ 0..1（水の中の背景の明るさを、ここからの比で決める） */
+  surfaceLightLevel?: number
+}
+
+// 水の中の背景：下を向いて見える水の色（その海から上がってくる光）。
+// 水面のすぐ下では、海面の眺めが計算した「海そのものの色」と同じ。深くなるほど、正直な光の決まりどおりに
+// 暗くなり（明るさの比を、画面の光の量に直す）、残った光の色（深いほど青）に染まる。光の届かない深さでは黒
+function WaterBackground({ gaze, light, surfaceLevel }: { gaze: GazeRef, light: UnderwaterLight | null | undefined, surfaceLevel: number }) {
+  const scene = useThree((s) => s.scene)
+  const background = useMemo(() => new THREE.Color(0, 0, 0), [])
+  const target = useRef(new THREE.Color())
+  useEffect(() => {
+    scene.background = background
+    return () => { scene.background = null }
+  }, [scene, background])
+  useFrame((_, delta) => {
+    const [r, g, b] = gaze.current.seaBody
+    const top = Math.max(r, g, b, 1e-6)
+    let c: [number, number, number] = [0, 0, 0]
+    if (light && surfaceLevel > 0) {
+      // 画面の色は sRGB。明るさは線形の光の量で比べる
+      const lin = (v: number) => Math.pow(v, 2.2)
+      const ratio = Math.min(1, Math.pow(Math.max(0, light.level) / surfaceLevel, 2.8))
+      const tint = [(r / top) * light.color[0], (g / top) * light.color[1], (b / top) * light.color[2]]
+      const tTop = Math.max(...tint, 1e-6)
+      c = tint.map((v) => Math.pow(lin((v / tTop) * top) * ratio, 1 / 2.2)) as [number, number, number]
+    }
+    target.current.setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace)
+    background.lerp(target.current, Math.min(1, delta * 2))
+  })
+  return null
 }
 
 const CAMERA_Z = 4.5
@@ -92,7 +122,7 @@ function Gaze({ gaze, children }: { gaze: GazeRef, children: ReactNode }) {
 }
 
 export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
-  const gaze = useRef({ pitch: 0 })
+  const gaze = useRef<GazeRef['current']>({ pitch: 0, seaBody: [0, 0, 0] })
   const lightLevel = props.light ? props.light.level : 1
   const lightColor = props.light ? props.light.color : null
   return (
@@ -105,6 +135,8 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
         <fog attach="fog" args={['#02050a', 4, 12]} />
 
         <Suspense fallback={null}>
+          {/* 下を向いて見える水の色。水面にいるあいだは、海面の眺めに隠れる */}
+          <WaterBackground gaze={gaze} light={props.light} surfaceLevel={props.surfaceLightLevel ?? 0} />
           <Gaze gaze={gaze}>
           <SurfaceLight
             progress={props.progress || 0}
@@ -116,13 +148,10 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             light={props.light}
           />
 
-          {/* その海のほんとうの海底。光ではなく、ソナーの音が届いた所だけ見える */}
-          {props.sonar && props.seaName ? (
-            <SonarSeabed seaName={props.seaName} pointIndex={props.sonar.pointIndex} sonar={props.sonar} />
-          ) : null}
-
           {/* 泡の音には、泡が見える（光を受けて見えるものなので、暗いところでは見えない）。音そのものに色は付けない */}
           <SoundBubbles lightLevel={lightLevel} lightColor={lightColor} />
+          {/* 水に入った瞬間の泡 */}
+          <EntryBubbles lightLevel={lightLevel} lightColor={lightColor} sinkSpeed={props.sinkSpeed ?? 0} />
 
 
           <MarineSnow
