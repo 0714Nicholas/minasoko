@@ -3,6 +3,7 @@
 import { useRef, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { orbitRadius, swellFromWind } from '@/lib/scene/swell'
 
 // 雪（マリンスノー）の動きは、本当のものだけで決める（docs/rules-draft.md「雪の動き」）。
 // - 上下：自分が沈むぶんだけ、雪は上へ流れて見える（1 画面単位 = 1 m）。海底に着けば止まる。
@@ -10,8 +11,9 @@ import * as THREE from 'three'
 // - 横：水面の近くだけ、うねりで水が円を描いて動く。うねりの高さと周期は風の速さから
 //   （十分に育った海のうねり、Pierson–Moskowitz）。深さとともに弱まり、数十 m で消える
 // - 潮の流れは、まだ入れていない（データの利用条件を確かめている）
-const G = 9.81
+// 雪は、自分（カメラ）のまわりに敷く。どちらを向いても、同じように見える（docs/rules-draft.md「見ている向き」）
 const WRAP = 20 // 雪を敷いている高さ（m）。この高さごとに、同じ雪がくり返し流れてくる
+const CAMERA_Z = 4.5 // DeepSeaCanvas のカメラの位置
 
 export function MarineSnow({
   variant = 'near', progress = 0, windSpeed = 0, windDeg = 0, viewAzimuth = 90,
@@ -38,21 +40,23 @@ export function MarineSnow({
   // 画面の上で動かしている水深。水深は 1 秒ごとにしか届かないので、そのあいだは沈む速さで進め、少しずつ合わせる
   const shownDepth = useRef<number | null>(null)
 
-  const count = variant === 'near' ? 350 : 1200
+  const count = variant === 'near' ? 350 : 1600
+  // 近い雪は自分のまわり 6 m、遠い雪は 12 m まで（横と前後）
+  const reach = variant === 'near' ? 6 : 12
 
   const [positions, randoms] = useMemo(() => {
     const pos = new Float32Array(count * 3)
     const rnd = new Float32Array(count * 3)
     for (let i = 0; i < count; i++) {
-      pos[i * 3 + 0] = (Math.random() - 0.5) * 20
+      pos[i * 3 + 0] = (Math.random() - 0.5) * 2 * reach
       pos[i * 3 + 1] = (Math.random() - 0.5) * WRAP
-      pos[i * 3 + 2] = variant === 'near' ? (Math.random() * 6 - 2) : (Math.random() * -15 - 3)
+      pos[i * 3 + 2] = CAMERA_Z + (Math.random() - 0.5) * 2 * reach
       rnd[i * 3 + 0] = Math.random() * Math.PI * 2
       rnd[i * 3 + 1] = 0.2 + Math.random() * 0.8
       rnd[i * 3 + 2] = 0.5 + Math.random() * 1.5
     }
     return [pos, rnd]
-  }, [count, variant])
+  }, [count, reach])
 
   const shaderArgs = useMemo(() => ({
     uniforms: {
@@ -80,8 +84,9 @@ export function MarineSnow({
         pos.y = mod(pos.y + ${WRAP / 2}.0, ${WRAP}.0) - ${WRAP / 2}.0;
 
         // 解放の瞬間、雪が少し外へ押しやられてクリアな視界を作る
-        vec3 dirToCenter = normalize(pos);
-        float distToCenter = length(pos);
+        vec3 fromMe = pos - vec3(0.0, 0.0, ${CAMERA_Z});
+        vec3 dirToCenter = normalize(fromMe);
+        float distToCenter = length(fromMe);
         float blastOffset = smoothstep(10.0, 0.0, distToCenter) * uBlast * 8.0;
         pos += dirToCenter * blastOffset;
 
@@ -102,7 +107,11 @@ export function MarineSnow({
 
         // 吹き飛んだ粒子は透明になる
         float blastFade = 1.0 - smoothstep(0.0, 0.2, uBlast);
-        vAlpha = energyConservation * depthFade * blastFade;
+        // くり返しの上と下の端では、雪が急に現れたり消えたりしないよう、うすくする
+        float wrapFade = 1.0 - smoothstep(${WRAP / 2 - 3}.0, ${WRAP / 2}.0, abs(pos.y));
+        // 目のすぐそば（2.5〜4.5 m より近く）の雪は、ピントが合わず大きくにじむだけなので、うすくする
+        float nearFade = smoothstep(2.5, 4.5, distToCamera);
+        vAlpha = energyConservation * depthFade * blastFade * wrapFade * nearFade;
       }
     `,
     fragmentShader: `
@@ -145,14 +154,10 @@ export function MarineSnow({
     }
     const depth = Math.max(0, shownDepth.current ?? 0)
 
-    // うねり：有義波高 Hs = 0.21 U²/g、いちばん強い波の角振動数 ω = 0.877 g/U（Pierson–Moskowitz）。
-    // 水の粒は、深さ z で半径 (Hs/2)·e^(−kz) の円を描く（k = ω²/g、深い海の波）
-    const u = Math.min(30, Math.max(0.5, windSpeed))
-    const hs = 0.21 * u * u / G
-    const omega = 0.877 * G / u
-    const k = omega * omega / G
-    const radius = (hs / 2) * Math.exp(-k * depth)
-    const phase = omega * (performance.now() / 1000)
+    // うねり（lib/scene/swell.ts）：水の粒は、深さとともに弱まる円を描く
+    const swell = swellFromWind(windSpeed)
+    const radius = orbitRadius(swell, depth)
+    const phase = swell.omega * (performance.now() / 1000)
     // 波は、風が吹いていく向きへ進む。画面の右は見ている向き +90°、奥は見ている向き
     const toward = (windDeg + 180 - viewAzimuth) * Math.PI / 180
     const along = radius * Math.cos(phase)

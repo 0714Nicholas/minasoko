@@ -29,7 +29,7 @@ import {
   SCHEDULED_DIVE_MS,
   formatClockTime,
   getNightlyDive, getScheduleState, isNightlyDive, scheduledDepth, sinkingDepth, sinkingSpeed,
-  type ScheduleState,
+  type ScheduleState, LANDING_MS,
 } from '@/lib/schedule/diveSchedule'
 import { useDiveSchedule } from '@/hooks/useDiveSchedule'
 import { useDiveLog } from '@/hooks/useDiveLog'
@@ -431,6 +431,9 @@ function DataCredit() {
           {/* 海の色の出典（ESA Ocean Colour CCI） */}
           {' · '}
           <span>Ocean colour: <a href="https://climate.esa.int/en/projects/ocean-colour/" target="_blank" rel="noopener noreferrer">ESA OC-CCI v6.0</a></span>
+          {/* 月の表面の明るさの出典（NASA SVS、LRO のカメラ） */}
+          {' · '}
+          <span>Moon: <a href="https://svs.gsfc.nasa.gov/4720" target="_blank" rel="noopener noreferrer">NASA SVS / LROC</a></span>
         </p>
   )
 }
@@ -791,6 +794,12 @@ export function FathomApp() {
   const sinkSpeed = depthMeters == null || sessionPhase !== 'diving' ? 0
     : fathomMode === 'scheduled' ? (schedule.phase === 'diving' ? sinkingSpeed(schedule.elapsedInPhase, schedule.seabedDepth) : 0)
     : sinkingSpeed(elapsedMs, sea.seabedDepth, length.diveMs)
+  // 着地の進み具合 0..1（最後の 1 分で 0 → 1、海底と休みのあいだは 1）。見ている向きを、真下から前へ上げていく
+  const landingFrom = (elapsed: number, diveMs: number) => Math.min(1, Math.max(0, (elapsed - (diveMs - LANDING_MS)) / LANDING_MS))
+  const landing = depthMeters == null ? 0
+    : sessionPhase !== 'diving' ? 1
+    : fathomMode === 'scheduled' ? (schedule.phase === 'diving' ? landingFrom(schedule.elapsedInPhase, SCHEDULED_DIVE_MS) : 1)
+    : landingFrom(elapsedMs, length.diveMs)
   // その点の、いまの月のふだんの海の色と植物プランクトンの量（人工衛星で測った 10 年平均）
   const colourMonth = new Date(sea.startsAt).getUTCMonth() + 1
   const colourKey = `${sea.port.name}|${sea.pointIndex}|${colourMonth}`
@@ -1217,12 +1226,15 @@ export function FathomApp() {
           moonAzimuth={moon?.azimuth ?? 90}
           moonIllumination={moon?.illumination ?? 0}
           moonSide={moonSide}
+          moonPoleAltitude={moon?.poleAltitude ?? 90}
+          moonPoleAzimuth={moon?.poleAzimuth ?? 0}
           seaName={currentPortName}
           light={honestLight}
           seaColour={seaColour}
           sonar={sonar}
           depthM={depthMeters}
           sinkSpeed={sinkSpeed}
+          landing={landing}
         />
       </div>
 

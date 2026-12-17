@@ -17,13 +17,13 @@ export function seabedSlug(name: string) {
 // - 大きさは本当の比率（1 = 1 km）。自分は潜る点の真上の、いまの水深にいる。奥が北、右が東
 // - 各点が浮かぶのは、その点までの本当の距離を音が行って帰る時間のあと（1 秒に 1,500 m）
 // - 遠い所ほど、斜めに当たる所ほど、こだまは弱い
-// - こだまが返ってくる方を見下ろす向きで見る（ほかのものとは、場所の関係がないので）。
-//   高い所では、音が届く範囲（およそ 6 km 先）の海底へ向けて下を向き、底に近づくほど前を向く。
-//   海底に着いたら、目の高さ 2 m から、まわりの起伏を見る
+// - 見ている向きは、ほかの水の中のものと同じ（lib/scene/gaze.ts）。沈んでいるあいだは真下を見るので、
+//   降りていく先の海底を、上から見る。海底に着いたら、目の高さ 2 m から、海底に沿って見る
 
-const LOOK_REACH_KM = 6
-const MAX_LOOK_DOWN = (35 * Math.PI) / 180
 const EYE_M = 2
+// 形は 1 = 1 km で作り、目を中心に 50 倍して描く（目から見た形は変わらない）。
+// カメラは 0.1 より近く、1000 より遠くを描かないので、海底のすぐ上（2 m）から 17 km 先までを、その中に入れるため
+const DRAW_SCALE = 50
 const CAMERA_Z = 4.5 // DeepSeaCanvas のカメラの位置
 const CONTOUR_M = 20 // 等深線の間隔（潜る点のまわり 7.5 km の起伏は、真ん中の値で約 300 m、少ない所で約 70 m）
 const FADE_S = 2.2 // 浮かんだ線が消えていく速さ
@@ -163,7 +163,6 @@ export function SonarSeabed({ seaName, pointIndex, sonar }: {
   const [geometry, setGeometry] = useState<THREE.BufferGeometry | null>(null)
   const sonarRef = useRef(sonar)
   sonarRef.current = sonar
-  const groupRef = useRef<THREE.Group>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -201,18 +200,14 @@ export function SonarSeabed({ seaName, pointIndex, sonar }: {
     const last = lastPingAt(now, s.epochMs, s.intervalMs)
     const diver = Math.min(s.depthM, s.seabedM - EYE_M)
     material.uniforms.uDiver.value = diver
-    if (groupRef.current) {
-      const heightKm = Math.max(0, s.seabedM - diver) / 1000
-      groupRef.current.rotation.x = Math.min(MAX_LOOK_DOWN, Math.atan2(heightKm, LOOK_REACH_KM))
-    }
     material.uniforms.uSince.value = (now - last) / 1000
     material.uniforms.uSincePrev.value = (now - last + s.intervalMs) / 1000
   })
 
   if (!geometry) return null
   return (
-    <group ref={groupRef} position={[0, 0, CAMERA_Z]}>
-      <mesh geometry={geometry} material={material} frustumCulled={false} renderOrder={-1} />
+    <group position={[0, 0, CAMERA_Z]}>
+      <mesh geometry={geometry} material={material} scale={DRAW_SCALE} frustumCulled={false} renderOrder={-1} />
     </group>
   )
 }
