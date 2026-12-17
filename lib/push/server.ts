@@ -5,7 +5,8 @@ import { isNightlyDive } from '@/lib/schedule/diveSchedule'
 import { seaForDive } from '@/lib/schedule/moonSea'
 import { PUSH_PUBLIC_KEY, REMIND_LEAD_MINUTES } from '@/lib/push/shared'
 import { SITE_URL } from '@/lib/site'
-import { seaCondition, shortPlaceName } from '@/lib/weather/seaCondition'
+import { seaCondition } from '@/lib/weather/seaCondition'
+import { seaPlace } from '@/lib/scene/seaPlace'
 
 // API ルート専用。service_role の鍵を使うので、ブラウザ側から import しない
 
@@ -98,7 +99,7 @@ export async function fetchSlotWeather(origin: string, slotMs: number): Promise<
     const json = await res.json()
     if (typeof json.windSpeed !== 'number') return null
     const temp = typeof json.temp === 'number' ? json.temp : null
-    // 画面の「スヴァールバルの沖は、いま吹雪。」と同じ言葉にする
+    // 画面の「スヴァールバルから北へ 520 km の海は、いま吹雪。」と同じ言葉にする
     const word = temp == null ? null : seaCondition({
       windSpeed: json.windSpeed,
       rainAmount: (Number(json.rain1h) || 0) + (Number(json.rain3h) || 0),
@@ -112,14 +113,15 @@ export async function fetchSlotWeather(origin: string, slotMs: number): Promise<
   }
 }
 
-// 例：「スヴァールバルの沖は、いま吹雪。風 12.1 m/s・-9.8°C」
+// 例：「スヴァールバルから北へ 520 km の海は、いま吹雪。風 12.1 m/s・-9.8°C」
 function seaText(slotMs: number, weather: SlotWeather): string {
-  const { port } = seaForDive(slotMs)
-  if (!weather) return `今日の海は ${port.label}の沖`
+  const { port, point } = seaForDive(slotMs)
+  const place = seaPlace(port, point)
+  if (!weather) return `今日の海は ${place}`
   const temp = weather.temp != null ? `・${weather.temp.toFixed(1)}°C` : ''
   const numbers = `風 ${weather.windSpeed.toFixed(1)} m/s${temp}`
-  if (weather.word) return `${shortPlaceName(port.label)}の沖は、いま${weather.word}。${numbers}`
-  return `今日の海は ${port.label}の沖。${numbers}`
+  if (weather.word) return `${place}は、いま${weather.word}。${numbers}`
+  return `今日の海は ${place}。${numbers}`
 }
 
 export function reminderMessage(slotMs: number, timeZone: string, weather: SlotWeather): PushMessage {

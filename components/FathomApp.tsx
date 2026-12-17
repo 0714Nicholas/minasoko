@@ -11,7 +11,8 @@ import {
   type ResonancePulsePayload,
 } from '@/hooks/useRealtimeLetters'
 import { useWeather } from '@/hooks/useWeather'
-import { seaCondition, shortPlaceName } from '@/lib/weather/seaCondition'
+import { seaPlace, seaPlaceParts } from '@/lib/scene/seaPlace'
+import { seaCondition } from '@/lib/weather/seaCondition'
 import { localClock, skyWord, sunPosition } from '@/lib/weather/sun'
 import { moonState } from '@/lib/weather/moon'
 import { makeCrystalIdentity } from '@/lib/identity/crystalSeed'
@@ -162,7 +163,7 @@ const hudStyles = `
   .sea-landing { padding: 64px 0 max(20px, env(safe-area-inset-bottom)); }
   .sea-landing::after { content: none; }
   .nightly { flex-shrink: 0; padding: 0 20px; text-align: center; pointer-events: auto; text-shadow: 0 1px 3px rgba(2, 8, 16, 0.75), 0 0 22px rgba(2, 8, 16, 0.85); }
-  .nightly .phrase { display: inline-block; }
+  .phrase { display: inline-block; }
   .nightly-title { font-size: clamp(21px, 2.6vh, 28px); line-height: 1.6; letter-spacing: 0.14em; color: #fff; }
   .nightly-sub { margin-top: 4px; font-size: 13px; color: rgba(255, 255, 255, 0.86); }
   .nightly-reminder { margin-top: 6px; }
@@ -384,7 +385,10 @@ function ModeSelector({ current, onSelect }: { current: FathomMode, onSelect: (m
           )
         })}
       </div>
-      <div className="mode-note font-mincho">{modes.find((m) => m.value === current)?.note}</div>
+      {/* 狭い画面でも、ことばの途中では折り返さない（「。」のあとでだけ折り返す） */}
+      <div className="mode-note font-mincho">
+        {(modes.find((m) => m.value === current)?.note ?? '').split(/(?<=。)/).map((phrase, i) => <span key={i} className="phrase">{phrase}</span>)}
+      </div>
     </div>
   )
 }
@@ -397,10 +401,16 @@ function diveCountLabel(phase: ScheduleState['phase'], others: number): string {
 type SeaCaption = { word: string, sky: string, clock: string, windSpeed: number, temp: number }
 
 // 見えている海の説明。数字より先に、ことばで伝える（入口の画面では、ことばだけ）
-function SeaCaptionText({ place, sea, align = 'center', numbers = true }: { place: string, sea: SeaCaption | null, align?: 'center' | 'right', numbers?: boolean }) {
+// 海の名前を、折り返してよい所（「与那国から」のあと）で分けて書く
+function SeaPlaceText({ parts, after = '' }: { parts: [string, string], after?: string }) {
+  return <><span className="phrase">{parts[0]}</span><span className="phrase">{parts[1]}{after}</span></>
+}
+
+function SeaCaptionText({ place, sea, align = 'center', numbers = true }: { place: [string, string] | string, sea: SeaCaption | null, align?: 'center' | 'right', numbers?: boolean }) {
+  const parts: [string, string] = typeof place === 'string' ? ['', place] : place
   return (
     <div className="sea-caption font-mincho" style={{ textAlign: align }}>
-      <div className="sea-caption-main">{sea ? <>{place}は、いま{sea.word}。</> : place}</div>
+      <div className="sea-caption-main">{sea ? <><SeaPlaceText parts={parts} after="は、" /><span className="phrase">いま{sea.word}。</span></> : <SeaPlaceText parts={parts} />}</div>
       {numbers ? <div className="sea-caption-sub">
         {sea
           ? <><span>現地 {sea.clock}　{sea.sky}</span><span>風 {Math.round(sea.windSpeed)}m　{Math.round(sea.temp)}℃</span></>
@@ -466,7 +476,7 @@ function ScheduledDiveStage({ schedule, sea, othersDiving, othersWaiting, notify
   const isNightly = nightly.phase !== 'before'
   const isToday = new Date(nightly.startsAt).toDateString() === new Date(now).toDateString()
   const startsAt = formatHour(nightly.startsAt)
-  const tonight = `${shortPlaceName(nightly.port.label)}の沖`
+  const tonight = seaPlaceParts(nightly.port, nightly.point)
 
   return (
     <div aria-hidden={isLeaving} className="landing-stage sea-landing" style={{ opacity: isLeaving ? 0 : 1 }}>
@@ -474,14 +484,14 @@ function ScheduledDiveStage({ schedule, sea, othersDiving, othersWaiting, notify
         {inRoom ? <div className="room-badge">仲間の部屋</div> : null}
         {/* 5 分前からは、それだけを言う */}
         {nightly.phase === 'gathering' ? (
-          <div className="nightly-title"><span className="phrase">まもなく、</span><span className="phrase">{tonight}へ。</span></div>
+          <div className="nightly-title"><span className="phrase">まもなく、</span><SeaPlaceText parts={tonight} after="へ。" /></div>
         ) : (
           <>
-            <SeaCaptionText place={`${shortPlaceName(schedule.port.label)}の沖`} sea={sea} numbers={false} />
+            <SeaCaptionText place={seaPlaceParts(schedule.port, schedule.point)} sea={sea} numbers={false} />
             <div className="nightly-sub">
               {nightly.phase === 'diving'
-                ? <><span className="phrase">いま、{together}</span><span className="phrase">{tonight}に潜っています。</span></>
-                : <><span className="phrase">{isToday ? '今夜' : '明日の夜'}{startsAt}、{tonight}へ。</span><span className="phrase">月が昇る。</span></>}
+                ? <><span className="phrase">いま、{together}</span><SeaPlaceText parts={tonight} after="に潜っています。" /></>
+                : <><span className="phrase">{isToday ? '今夜' : '明日の夜'}{startsAt}、</span><SeaPlaceText parts={tonight} after="へ。" /><span className="phrase">月が昇る。</span></>}
             </div>
           </>
         )}
@@ -532,8 +542,10 @@ function ScheduledDiveStage({ schedule, sea, othersDiving, othersWaiting, notify
 
 // ひとりで潜る入口。後ろには、いま潜れば行く海の海面が見える。
 // 海は、みんなで潜るときと同じ決まり（月の出がいちばん近い海）で決まる。選ぶのは長さだけ
-function SoloDiveStage({ port, seaWord, moonriseOffsetMin, onDescend, onOpenRestore, onBack, isLeaving }: {
+function SoloDiveStage({ port, point, seaWord, moonriseOffsetMin, onDescend, onOpenRestore, onBack, isLeaving }: {
   port: FathomPort
+  /** 潜る点 */
+  point: { lat: number; lon: number }
   /** その点のいまの海（みんなで潜る入口と同じ決まりのことば）。新しい天気を受け取るまでは null */
   seaWord: string | null
   /** その点の月の出が、いまの何分前（-）・何分後（+）か */
@@ -549,7 +561,7 @@ function SoloDiveStage({ port, seaWord, moonriseOffsetMin, onDescend, onOpenRest
     <div aria-hidden={isLeaving} className="landing-stage sea-landing" style={{ opacity: isLeaving ? 0 : 1 }}>
       <div className="nightly font-mincho">
         <div className="nightly-title">
-          <span className="phrase">いまなら、</span><span className="phrase">{shortPlaceName(port.label)}の沖へ。</span>
+          <span className="phrase">いまなら、</span><SeaPlaceText parts={seaPlaceParts(port, point)} after="へ。" />
         </div>
         {seaWord || moonWord ? (
           <div className="nightly-sub">
@@ -1026,7 +1038,7 @@ export function FathomApp() {
 
   // ロック画面に、いま潜っている海と、その海の様子を出す（「小笠原諸島 — いま穏やか」）。
   // 海を切り替えた直後は、新しい天気が届くまで海の名前だけにする（前の海の天気を出さない）
-  const nowPlayingPlace = currentPortLabel ? `${shortPlaceName(currentPortLabel)}の沖` : SITE_NAME
+  const nowPlayingPlace = currentPortLabel ? seaPlace(sea.port, sea.point) : SITE_NAME
   const nowPlayingTitle = seaCaption ? `${nowPlayingPlace} — いま${seaCaption.word}` : nowPlayingPlace
   const nowPlayingAlbum = scheduledWaiting ? '水面で待つ'
     : sessionPhase !== 'diving' ? '海底'
@@ -1099,7 +1111,7 @@ export function FathomApp() {
     const prev = prevScheduleRef.current
     prevScheduleRef.current = schedule
     if (!joinedScheduled) return
-    const where = `${schedule.port.label}の沖`
+    const where = seaPlace(schedule.port, schedule.point)
     if (schedule.phase === 'surfacing' && prev.phase === 'surfacing' && prev.remainingInPhase > 60_000 && schedule.remainingInPhase <= 60_000) {
       void notify('まもなく潜航（1分前）', `${formatClockTime(schedule.diveStartsAt)} ・ ${where}`)
     } else if (prev.phase === 'surfacing' && schedule.phase === 'diving') {
@@ -1116,8 +1128,8 @@ export function FathomApp() {
     prevSessionPhaseRef.current = sessionPhase
     if (fathomMode === 'scheduled' || prev === sessionPhase) return
     // 眠っている人は起こさない
-    if (sessionPhase === 'interval' && fathomMode !== 'sleep') void notify('海底に着きました', `${formatDepth(sea.seabedDepth)}・${shortPlaceName(sea.port.label)}の沖`)
-  }, [fathomMode, notify, sessionPhase, sea.seabedDepth, sea.port.label])
+    if (sessionPhase === 'interval' && fathomMode !== 'sleep') void notify('海底に着きました', `${formatDepth(sea.seabedDepth)}・${seaPlace(sea.port, sea.point)}`)
+  }, [fathomMode, notify, sessionPhase, sea.seabedDepth, sea.port, sea.point])
 
   // タブの名前に、いまの深さを出す（残り時間は出さない）
   const defaultTitleRef = useRef<string | null>(null)
@@ -1284,6 +1296,7 @@ export function FathomApp() {
       {beaconMounted && landingView === 'solo' ? (
         <SoloDiveStage
           port={soloSea.port}
+          point={soloSea.point}
           seaWord={seaCaption?.word ?? null}
           moonriseOffsetMin={soloChoice.moonriseOffsetMin}
           onDescend={handleDescend}
@@ -1301,7 +1314,7 @@ export function FathomApp() {
             <p className="font-mincho surface-panel-text" style={{ color: 'rgba(255,255,255,0.85)' }}>
               {seaNow ? (
                 <>
-                  {currentPortLabel ? `${shortPlaceName(currentPortLabel)}の沖は、いま${seaNow.word}。` : `海は、いま${seaNow.word}。`}
+                  {currentPortLabel ? <><SeaPlaceText parts={seaPlaceParts(sea.port, sea.point)} after="は、" /><span className="phrase">いま{seaNow.word}。</span></> : `海は、いま${seaNow.word}。`}
                   <br/>
                   {seaNow.audible ? 'その音が、潜るほど遠くなっていく。' : '静かな水面から、ゆっくり沈んでいく。'}
                 </>
@@ -1341,7 +1354,7 @@ export function FathomApp() {
               次の潜航 {formatClockTime(schedule.diveStartsAt)}
             </div>
             <div className="font-mincho" style={{ marginTop: 10, fontSize: 12, opacity: 0.6 }}>
-              {shortPlaceName(schedule.port.label)}の沖へ
+              <SeaPlaceText parts={seaPlaceParts(schedule.port, schedule.point)} after="へ" />
             </div>
             <div style={{ pointerEvents: 'auto', display: 'inline-block' }}>
               {lastDive ? <DiveShareActions info={lastDive} /> : null}
@@ -1387,7 +1400,7 @@ export function FathomApp() {
             ) : null}
 
             <div className={`hud-top-right ${visibilityClass(settled, 3)}`} style={{ textAlign: 'right' }}>
-              <SeaCaptionText place={currentPortLabel ? `${shortPlaceName(currentPortLabel)}の沖` : (data?.city ?? '')} sea={seaCaption} align="right" />
+              <SeaCaptionText place={currentPortLabel ? seaPlaceParts(sea.port, sea.point) : (data?.city ?? '')} sea={seaCaption} align="right" />
               {fathomMode === 'scheduled' ? (
                 <div className="font-mincho hud-presence">
                   {roomId ? '仲間の部屋　' : isNightlyDive(schedule.diveStartsAt) && sessionPhase !== 'interval' ? 'みんなの潜航　' : ''}
