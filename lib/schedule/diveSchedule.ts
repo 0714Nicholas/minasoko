@@ -38,25 +38,36 @@ export function scheduledDepth(state: ScheduleState): number {
   return state.phase === 'diving' ? sinkingDepth(state.elapsedInPhase, state.seabedDepth) : state.here.seabedDepth
 }
 
-// 沈み方：同じ速さで沈み、最後の 1 分で速さを 0 まで落として、ちょうど diveMs で海底に着く
+// 沈み方：止まった所から始めの 1 分でだんだん速くなり、同じ速さで沈み、
+// 最後の 1 分で速さを 0 まで落として、ちょうど diveMs で海底に着く（始めと終わりは同じ形）
 // （みんなで潜るときは 25 分。ひとりで潜るときは、選んだ長さ）
+export const START_MS = 60 * 1000
 export const LANDING_MS = 60 * 1000
-export function sinkingDepth(elapsedMs: number, seabedDepth: number, diveMs: number = SCHEDULED_DIVE_MS): number {
-  const t = Math.max(0, Math.min(diveMs, elapsedMs))
-  const cruise = diveMs - LANDING_MS
-  const speed = seabedDepth / (cruise + LANDING_MS / 2) // m/ms
-  if (t <= cruise) return speed * t
-  const s = t - cruise
-  return speed * cruise + speed * (s - (s * s) / (2 * LANDING_MS))
+
+/** 途中の一定の速さ（m/ms）。始めと終わりの 1 分は、その半分ずつ進む */
+function cruiseSpeed(seabedDepth: number, diveMs: number): number {
+  return seabedDepth / (diveMs - START_MS / 2 - LANDING_MS / 2)
 }
 
-/** いまの沈む速さ（m/秒）。sinkingDepth を時間で微分したもの。海底に着いたら 0 */
+export function sinkingDepth(elapsedMs: number, seabedDepth: number, diveMs: number = SCHEDULED_DIVE_MS): number {
+  const t = Math.max(0, Math.min(diveMs, elapsedMs))
+  const v = cruiseSpeed(seabedDepth, diveMs)
+  const landingFrom = diveMs - LANDING_MS
+  if (t <= START_MS) return v * (t * t) / (2 * START_MS)
+  if (t <= landingFrom) return v * (START_MS / 2 + (t - START_MS))
+  const s = t - landingFrom
+  return v * (START_MS / 2 + (landingFrom - START_MS) + s - (s * s) / (2 * LANDING_MS))
+}
+
+/** いまの沈む速さ（m/秒）。sinkingDepth を時間で微分したもの。潜る前と、海底に着いたあとは 0 */
 export function sinkingSpeed(elapsedMs: number, seabedDepth: number, diveMs: number = SCHEDULED_DIVE_MS): number {
   if (elapsedMs < 0 || elapsedMs >= diveMs) return 0
-  const cruise = diveMs - LANDING_MS
-  const speed = seabedDepth / (cruise + LANDING_MS / 2) // m/ms
-  const v = elapsedMs <= cruise ? speed : speed * (1 - (elapsedMs - cruise) / LANDING_MS)
-  return v * 1000
+  const v = cruiseSpeed(seabedDepth, diveMs)
+  const landingFrom = diveMs - LANDING_MS
+  const k = elapsedMs < START_MS ? elapsedMs / START_MS
+    : elapsedMs <= landingFrom ? 1
+    : 1 - (elapsedMs - landingFrom) / LANDING_MS
+  return v * k * 1000
 }
 
 // 海は潜航ごとに、潜り始める時刻の月で決まる（lib/schedule/moonSea.ts）
