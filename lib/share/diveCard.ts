@@ -131,7 +131,3 @@ export async function shareDiveCard(info: DiveCardInfo): Promise<'shared' | 'dow
   window.setTimeout(() => URL.revokeObjectURL(url), 5000)
   return 'downloaded'
 }
-
-export function xShareUrl(info: DiveCardInfo): string {
-  return `https://twitter.com/intent/tweet?text=${encodeURIComponent(diveShareText(info))}&url=${encodeURIComponent(SITE_URL)}`
-}

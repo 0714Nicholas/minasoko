@@ -39,7 +39,7 @@ import { useDiveNotifications, type NotificationState } from '@/hooks/useDiveNot
 import { useOpenedFromPush, usePushReminder } from '@/hooks/usePushReminder'
 import { ReminderControl } from '@/components/ReminderControl'
 import { PUSH_PUBLIC_KEY, localMinuteOfDay } from '@/lib/push/shared'
-import { shareDiveCard, xShareUrl, type DiveCardInfo } from '@/lib/share/diveCard'
+import { shareDiveCard, type DiveCardInfo } from '@/lib/share/diveCard'
 import { useSelfSeed } from '@/hooks/useSelfSeed'
 import { RestoreMemoryModal } from '@/components/auth/RestoreMemoryModal'
 
@@ -188,15 +188,12 @@ const hudStyles = `
   .hud-top-right .sea-caption-sub { justify-content: flex-end; font-size: 11px; }
   /* 浮上画面の「この潜航を残す」 */
   .dive-share { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 22px; }
-  .dive-share-actions { display: flex; align-items: baseline; gap: 18px; }
+  /* 「潜る」と同じく、枠も面もない、ことばだけ */
   .dive-share-main {
-    padding: 9px 26px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.32);
-    background: rgba(8, 18, 28, 0.42); color: rgba(236, 236, 236, 0.92);
-    font: inherit; font-size: 13px; letter-spacing: 0.16em; cursor: pointer; transition: border-color 0.3s ease, background 0.3s ease;
+    padding: 9px 26px; border: none; background: none; color: rgba(236, 236, 236, 0.82);
+    font: inherit; font-size: 13px; letter-spacing: 0.16em; cursor: pointer; transition: color 0.3s ease;
   }
-  .dive-share-main:hover { border-color: rgba(255, 255, 255, 0.55); background: rgba(8, 18, 28, 0.6); }
-  .dive-share-sub { font-size: 12px; letter-spacing: 0.12em; color: rgba(255, 255, 255, 0.6); text-decoration: none; }
-  .dive-share-sub:hover { color: rgba(255, 255, 255, 0.95); }
+  .dive-share-main:hover { color: rgba(255, 255, 255, 1); }
   .dive-share-status { min-height: 1.6em; font-size: 11px; color: rgba(255, 255, 255, 0.55); }
   .hud-presence { margin-top: 8px; font-size: 12px; color: rgba(255, 255, 255, 0.85); }
   .scheduled-clock {
@@ -504,7 +501,7 @@ function ScheduledDiveStage({ schedule, sea, othersDiving, othersWaiting, notify
         </button>
         <div className="landing-note font-mincho">
           {isDiving
-            ? `いま${formatDepth(scheduledDepth(schedule))}`
+            ? `みんなは、いま${formatDepth(scheduledDepth(schedule))}。`
             : `${formatClock(schedule.remainingInPhase)} 後に、次の25分が始まります`}
           {isNightly ? `　${diveCountLabel(schedule.phase, others)}` : others > 0 ? `　いま ${others}人` : ''}
         </div>
@@ -592,31 +589,21 @@ const MODE_LABELS: Record<FathomMode, string> = {
 }
 
 // 浮上画面の「記録を残す・シェアする」
-// 浮上画面の「この潜航を残す」。スマホでは共有シート（X や Instagram もここから）、PC ではカードを保存する。
-// PC には共有シートがないので、X へ書く道だけ横に添える
+// 浮上画面の「この潜航を残す」。スマホでは共有シート（X や Instagram もここから）、PC ではカードを保存する
 function DiveShareActions({ info }: { info: DiveCardInfo }) {
   const [status, setStatus] = useState<string | null>(null)
-  const [canShareFiles, setCanShareFiles] = useState(false)
-  useEffect(() => {
-    setCanShareFiles(typeof navigator !== 'undefined' && typeof navigator.canShare === 'function')
-  }, [])
   return (
     <div className="dive-share font-mincho">
-      <div className="dive-share-actions">
-        <button
-          type="button"
-          className="dive-share-main"
-          onClick={async () => {
-            const result = await shareDiveCard(info)
-            setStatus(result === 'downloaded' ? '潜航カードを保存しました' : result === 'shared' ? '残しました' : null)
-          }}
-        >
-          この潜航を残す
-        </button>
-        {!canShareFiles ? (
-          <a className="dive-share-sub" href={xShareUrl(info)} target="_blank" rel="noopener noreferrer">X に書く</a>
-        ) : null}
-      </div>
+      <button
+        type="button"
+        className="dive-share-main"
+        onClick={async () => {
+          const result = await shareDiveCard(info)
+          setStatus(result === 'downloaded' ? '潜航カードを保存しました' : result === 'shared' ? '残しました' : null)
+        }}
+      >
+        この潜航を残す
+      </button>
       <div className="dive-share-status" aria-live="polite">{status ?? ''}</div>
     </div>
   )
@@ -1385,6 +1372,7 @@ export function FathomApp() {
                     diveMs={fathomMode === 'scheduled' ? SCHEDULED_DIVE_MS : length.diveMs}
                     seabedM={sea.seabedDepth}
                     intervalMs={pingMs}
+                    landed={sessionPhase !== 'diving'}
                   />
                 ) : null}
               </div>
