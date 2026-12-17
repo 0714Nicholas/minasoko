@@ -14,5 +14,8 @@ export function underwaterPitch(landing: number): number {
   return LOOK_DOWN + (SEABED_LOOK_DOWN - LOOK_DOWN) * ease
 }
 
-/** 描画のあいだ、海面の眺めと水の中のものが同じ向きを使うための入れ物 */
-export type GazeRef = { current: { pitch: number } }
+/**
+ * 描画のあいだ、海面の眺めと水の中のものが同じものを使うための入れ物。
+ * pitch：見ている向き。seaBody：その海から上がってくる光の色（海面の眺めが計算したもの。水の中の背景に使う）
+ */
+export type GazeRef = { current: { pitch: number, seaBody: [number, number, number] } }
