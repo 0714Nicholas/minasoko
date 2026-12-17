@@ -6,32 +6,24 @@ import { emitSeaEvent } from '@/lib/scene/seaEvents'
 import { EchoStrip } from '@/components/EchoStrip'
 import { DeepSeaCanvas } from '@/components/scene/DeepSeaCanvas'
 import { useDeepSeaAudio } from '@/hooks/useDeepSeaAudio'
-import {
-  useRealtimeLetters,
-  type ResonancePulsePayload,
-} from '@/hooks/useRealtimeLetters'
 import { useWeather } from '@/hooks/useWeather'
 import { seaPlace, seaPlaceParts } from '@/lib/scene/seaPlace'
 import { seaCondition } from '@/lib/weather/seaCondition'
-import { localClock, skyWord, sunPosition } from '@/lib/weather/sun'
+import { sunPosition } from '@/lib/weather/sun'
 import { moonState } from '@/lib/weather/moon'
-import { makeCrystalIdentity } from '@/lib/identity/crystalSeed'
 import { useFathomDescent } from '@/hooks/useFathomDescent'
-import { useFathomMemory } from '@/hooks/useFathomMemory'
 
 import type { FathomPort } from '@/lib/scene/ports'
 import { seaForDive } from '@/lib/schedule/moonSea'
 import { underwaterLight } from '@/lib/scene/light'
 import { loadSeaColour, type SeaColour } from '@/lib/scene/seaColour'
 import { pingIntervalMs } from '@/lib/scene/sonar'
-import { createRoomId, readRoomFromUrl, roomChannelId, roomInviteUrl, writeRoomToUrl } from '@/lib/room'
 import { SITE_NAME } from '@/lib/site'
 import { setNowPlaying } from '@/lib/audio/backgroundPlayback'
 import {
-  SCHEDULED_BREAK_MS,
   SCHEDULED_DIVE_MS,
   formatClockTime,
-  getNightlyDive, getScheduleState, isNightlyDive, scheduledDepth, sinkingDepth, sinkingSpeed,
+  getNightlyDive, getScheduleState, scheduledDepth, sinkingSpeed,
   type ScheduleState, LANDING_MS,
 } from '@/lib/schedule/diveSchedule'
 import { useDiveSchedule } from '@/hooks/useDiveSchedule'
@@ -40,50 +32,10 @@ import { useDiveNotifications, type NotificationState } from '@/hooks/useDiveNot
 import { useOpenedFromPush, usePushReminder } from '@/hooks/usePushReminder'
 import { ReminderControl } from '@/components/ReminderControl'
 import { PUSH_PUBLIC_KEY, localMinuteOfDay } from '@/lib/push/shared'
-import { shareDiveCard, type DiveCardInfo } from '@/lib/share/diveCard'
 import { useSelfSeed } from '@/hooks/useSelfSeed'
-import { RestoreMemoryModal } from '@/components/auth/RestoreMemoryModal'
 
-const ROOM_ID = process.env.NEXT_PUBLIC_FATHOM_ROOM ?? 'global'
-// ひとりで潜る海のダイヤルは、日本から見た方位の順に並べる（回すとソナーの方位線も回る）
-
-// scheduled = 定時潜航（メイン）、それ以外はソロ潜航
-export type FathomMode = 'scheduled' | 'first' | 'meditate' | 'focus' | 'sleep'
-
-// ひとりで潜るときに選ぶのは、長さだけ（docs/rules-draft.md「ひとりで潜る」）。
-// diveMs で、その海のほんとうの海底に着く（沈み方は、みんなで潜るときと同じ）。
-// restMs はそのあと海底で休む時間。null は、終わりを決めずに海底に留まる
-const MIN_MS = 60 * 1000
-const SOLO_LENGTHS: Record<Exclude<FathomMode, 'scheduled'>, { diveMs: number, restMs: number | null }> = {
-  first: { diveMs: 10 * MIN_MS, restMs: null },
-  meditate: { diveMs: 25 * MIN_MS, restMs: 5 * MIN_MS },
-  focus: { diveMs: 90 * MIN_MS, restMs: 15 * MIN_MS },
-  sleep: { diveMs: 60 * MIN_MS, restMs: null },
-}
-function diveLength(mode: FathomMode): { diveMs: number, restMs: number | null } {
-  return mode === 'scheduled' ? { diveMs: SCHEDULED_DIVE_MS, restMs: SCHEDULED_BREAK_MS } : SOLO_LENGTHS[mode]
-}
-// 休みの最後の 30 秒で暗くなる（みんなで潜るとき：次の海へ。ひとりで潜るとき：入口へ）
+// 休みの最後の 30 秒で暗くなり、次の海の水面から明けていく
 const END_FADE_MS = 30 * 1000
-
-
-// 22:00 →「22時」、22:30 →「22時30分」
-function formatHour(ms: number): string {
-  const d = new Date(ms)
-  return `${d.getHours()}時${d.getMinutes() ? `${d.getMinutes()}分` : ''}`
-}
-
-/** 水深の表示（「水深 1,234 m」）。深さだけを見せ、残り時間は見せない */
-function formatDepth(meters: number): string {
-  return `水深 ${Math.round(meters).toLocaleString('ja-JP')} m`
-}
-
-function formatClock(ms: number): string {
-  const totalSec = Math.ceil(ms / 1000)
-  const minutes = Math.floor(totalSec / 60)
-  const seconds = totalSec % 60
-  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
-}
 
 const hudStyles = `
   @import url('https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;500&display=swap');
@@ -124,7 +76,6 @@ const hudStyles = `
     color: rgba(255,255,255,0.78); font-family: 'Shippori Mincho', "Noto Serif JP", "Yu Mincho", serif;
   }
   .hud-bottom-left { position: absolute; bottom: 40px; left: 32px; text-align: left; font-family: monospace; font-size: 10px; letter-spacing: 0.08em; color: rgba(255,255,255,0.5); pointer-events: auto; }
-  .hud-top-right { position: absolute; top: 40px; right: 32px; pointer-events: auto; max-width: 300px; display: flex; flex-direction: column; align-items: flex-end; }
   .hud-bottom-right { position: absolute; bottom: 40px; right: 32px; display: flex; flex-direction: column; align-items: flex-end; pointer-events: auto; }
 
   /* 入口の画面は「説明文 → 操作 → 下の余白」の順に縦へ並べる。
@@ -155,68 +106,34 @@ const hudStyles = `
   .landing-link { color: rgba(255, 255, 255, 0.72); text-shadow: 0 0 6px rgba(2, 5, 10, 0.9); }
   .landing-link-quiet { color: rgba(255, 255, 255, 0.58); text-shadow: 0 0 6px rgba(2, 5, 10, 0.9); }
 
-  .scheduled-status {
-    display: flex; flex-direction: column; align-items: center; gap: 6px;
-    margin: 16px 0;
-  }
   /* 入口：今夜の約束 → いまの海の窓 → 潜る、の順に縦へ並べる */
   .sea-landing { padding: 64px 0 max(20px, env(safe-area-inset-bottom)); }
   .sea-landing::after { content: none; }
   .nightly { flex-shrink: 0; padding: 0 20px; text-align: center; pointer-events: auto; text-shadow: 0 1px 3px rgba(2, 8, 16, 0.75), 0 0 22px rgba(2, 8, 16, 0.85); }
   .phrase { display: inline-block; }
-  .nightly-title { font-size: clamp(21px, 2.6vh, 28px); line-height: 1.6; letter-spacing: 0.14em; color: #fff; }
+  /* 港の名前がいちばん長い「トリスタン・ダ・クーニャから」も、幅 375px の画面で 1 行に収まる大きさ */
+  .nightly-title { font-size: clamp(18px, 2.3vh, 24px); line-height: 1.6; letter-spacing: 0.12em; color: #fff; }
   .nightly-sub { margin-top: 4px; font-size: 13px; color: rgba(255, 255, 255, 0.86); }
-  .nightly-reminder { margin-top: 6px; }
-  .nightly-reminder .hud-btn, .nightly-reminder .reminder-note { color: rgba(255, 255, 255, 0.78); opacity: 1; }
   /* 窓は 3D 側で描く。ここは場所を空けるだけ */
   .window-slot { flex: 1 1 0; min-height: 130px; width: 100%; max-width: 600px; margin: 14px 0; }
   .sea-landing .landing-inner { gap: 0; }
   .sea-landing .descend-beacon { margin: 18px 0 14px; padding: 14px 44px; text-transform: none; }
   .sea-landing .descend-word { font-size: 20px; letter-spacing: 0.4em; margin-right: -0.4em; }
-  .landing-note { font-size: 12px; color: rgba(255, 255, 255, 0.72); text-align: center; }
   .sea-landing .landing-link { margin-top: 14px; font-size: 11px; text-transform: none; }
-  /* 仲間の部屋 */
-  .room-badge { display: inline-block; margin-bottom: 8px; padding: 2px 14px; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 999px; font-size: 11px; letter-spacing: 0.24em; color: rgba(255, 255, 255, 0.92); }
   .landing-links { display: flex; justify-content: center; flex-wrap: wrap; column-gap: 22px; }
   .data-credit { margin: 12px 0 0; font-size: 10px; letter-spacing: 0.04em; color: rgba(255, 255, 255, 0.58); text-shadow: 0 0 6px rgba(2, 5, 10, 0.9); }
   .data-credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
   /* 狭い画面では、出典ごとに行を分ける（途中で折り返さない） */
   .data-credit span { white-space: nowrap; }
-  .invite-note { margin-top: 8px; max-width: 320px; font-size: 11px; line-height: 1.6; text-align: center; color: rgba(255, 255, 255, 0.9); word-break: break-all; }
-  .sea-caption-main { font-size: 18px; line-height: 1.6; color: rgba(255, 255, 255, 0.95); }
-  .sea-caption-sub { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 1.4em; margin-top: 2px; font-size: 12px; color: rgba(255, 255, 255, 0.68); }
-  .hud-top-right .sea-caption-main { font-size: 14px; opacity: 0.85; }
-  .hud-top-right .sea-caption-sub { justify-content: flex-end; font-size: 11px; }
-  /* 浮上画面の「この潜航を残す」 */
-  .dive-share { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 22px; }
-  /* 「潜る」と同じく、枠も面もない、ことばだけ */
-  .dive-share-main {
-    padding: 9px 26px; border: none; background: none; color: rgba(236, 236, 236, 0.82);
-    font: inherit; font-size: 13px; letter-spacing: 0.16em; cursor: pointer; transition: color 0.3s ease;
-  }
-  .dive-share-main:hover { color: rgba(255, 255, 255, 1); }
-  .dive-share-status { min-height: 1.6em; font-size: 11px; color: rgba(255, 255, 255, 0.55); }
-  .hud-presence { margin-top: 8px; font-size: 12px; color: rgba(255, 255, 255, 0.85); }
   .scheduled-clock {
     font-family: 'Shippori Mincho', "Noto Serif JP", "Yu Mincho", serif; font-size: 16px; letter-spacing: 0.1em;
     color: rgba(255, 255, 255, 0.9);
   }
-  .scheduled-count { font-size: 12px; letter-spacing: 0.1em; color: rgba(255, 255, 255, 0.8); }
   /* 入口の画面では、ボタンを下にずらさず文章の流れの中に置く（ずらすと下のボタンに重なる） */
   .descend-beacon.in-flow { transform: none; }
   .descend-beacon.in-flow:hover { transform: translateY(-1px); }
   .descend-beacon.in-flow.is-leaving { transform: translateY(8px); }
 
-
-  /* ひとりで潜るときの、長さの選択。4 つが 1 行に収まるようにする */
-  .mode-selector { width: 100%; margin-bottom: var(--landing-gap-m); display: flex; flex-direction: column; align-items: center; gap: 8px; }
-  .mode-chips { display: flex; justify-content: center; gap: 8px; }
-  .mode-chip { padding: 8px 12px; font-size: 13px; letter-spacing: 0.04em; }
-  .mode-note { font-size: 11px; line-height: 1.6; color: rgba(255, 255, 255, 0.68); text-align: center; }
-  @media (max-width: 560px) {
-    .mode-chips { gap: 6px; }
-    .mode-chip { padding: 8px 9px; font-size: 12px; letter-spacing: 0.02em; }
-  }
 
   /* 画面の中央に出す文章。横向きの短い画面では行間を詰めて、ロゴに触れないようにする */
   .surface-panel {
@@ -240,23 +157,15 @@ const hudStyles = `
 
   .echo-strip { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 10px; color: rgba(255, 255, 255, 0.85); margin-top: -2px; }
   .echo-strip canvas { display: block; }
-  .echo-strip-range { font-size: 10px; letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.6); white-space: nowrap; }
-  .hud-clock {
-    display: block; padding: 0; margin-bottom: 8px;
-    font-size: 13px; letter-spacing: 0.12em; text-transform: none;
-    color: rgba(255, 255, 255, 0.85);
-  }
 
 
 
   @media (max-width: 768px) {
     .fathom-logo { font-size: 14px; top: 16px; }
     .landing-stage { padding-top: 48px; }
-    .hud-top-right { top: 60px; right: 16px; font-size: 8px; max-width: 70vw; }
     .hud-bottom-left { bottom: 130px; left: 16px; font-size: 8px; max-width: 45vw; }
     .hud-bottom-right { bottom: 130px; right: 16px; font-size: 8px; max-width: 45vw; }
     .hud-btn { padding: 4px; font-size: 9px; letter-spacing: 0.1em; }
-    .hud-btn.hud-clock { padding: 0; font-size: 12px; }
   }
 
   /* スマホのブラウザー（ツールバーが出ている iPhone など）では、操作のあいだの余白を少し詰める */
@@ -278,12 +187,10 @@ const hudStyles = `
       padding-top: 44px;
     }
     .landing-stage::after { min-height: 10px; }
-    .scheduled-status { gap: 4px; margin: 8px 0; }
     .sea-landing { padding-top: 42px; padding-bottom: 10px; }
     .nightly-title { font-size: 18px; line-height: 1.4; }
-    .nightly-sub, .landing-note { font-size: 11px; }
+    .nightly-sub { font-size: 11px; }
     .window-slot { min-height: 110px; margin: 6px 0; }
-    .sea-caption-main { font-size: 15px; }
     .sea-landing .descend-beacon { margin: 10px 0 8px; padding: 10px 36px; }
     .sea-landing .landing-link { margin-top: 4px; }
     .data-credit { margin-top: 6px; }
@@ -296,10 +203,8 @@ const hudStyles = `
     .sea-landing { display: grid; grid-template-columns: 1fr minmax(150px, 34vw) 1fr; align-items: center; padding: 34px 16px 10px; }
     .sea-landing .window-slot { height: 100%; margin: 0; }
     .sea-landing .landing-inner { flex-direction: column; padding: 0; }
-    .sea-landing .sea-caption-main { font-size: 13px; letter-spacing: 0.04em; }
 
     /* 潜航中は、上下の表示がぶつからないよう四隅に寄せる */
-    .hud-top-right { top: 12px; right: 16px; }
     .hud-bottom-left { bottom: 14px; left: 16px; }
     .hud-bottom-right { bottom: 12px; right: 16px; }
     .surface-panel, .surface-panel.is-lower { top: 52%; }
@@ -308,116 +213,15 @@ const hudStyles = `
 
 `
 
-function EdgeResonanceOverlay({ ripples }: { ripples: { id: number, pan: number }[] }) {
-  return (
-    <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 40, overflow: 'hidden' }}>
-      {ripples.map(r => {
-        const leftPos = 50 + (r.pan * 60)
-        return (
-          <div
-            key={r.id}
-            style={{
-              position: 'absolute',
-              top: '50%',
-              left: `${leftPos}%`,
-              width: '40vw',
-              height: '80vh',
-              transform: 'translate(-50%, -50%)',
-              background: 'radial-gradient(ellipse at center, rgba(255, 255, 255,0.15) 0%, rgba(255, 255, 255,0) 60%)',
-              mixBlendMode: 'screen',
-              animation: 'edge-glow 3s cubic-bezier(0.1, 0.8, 0.2, 1) forwards'
-            }}
-          />
-        )
-      })}
-      <style>{`
-        @keyframes edge-glow {
-          0% { opacity: 0; transform: translate(-50%, -50%) scale(0.8); }
-          15% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); filter: brightness(1.2); }
-          100% { opacity: 0; transform: translate(-50%, -50%) scale(1.3); }
-        }
-      `}</style>
-    </div>
-  )
-}
-
 function visibilityClass(settled: boolean, stagger?: 1 | 2 | 3 | 4 | 5 | 6): string {
   const base = settled ? 'ui-revealed' : 'ui-veiled'
   const staggerCls = stagger ? `ui-stagger-${stagger}` : ''
   return [base, staggerCls].filter(Boolean).join(' ')
 }
 
-function ModeSelector({ current, onSelect }: { current: FathomMode, onSelect: (m: FathomMode) => void }) {
-  const modes: { value: FathomMode; label: string; note: string }[] = [
-    { value: 'first', label: 'まず10分', note: '10分で海底へ。着いたら小さな合図。そのまま、好きなだけ。' },
-    { value: 'meditate', label: '瞑想 25分', note: '25分で海底へ。5分休んで、終わる。' },
-    { value: 'focus', label: '集中 90分', note: '90分で海底へ。15分休んで、終わる。' },
-    { value: 'sleep', label: '睡眠 60分', note: '60分で海底へ。音は、そのあとも続きます。' },
-  ]
-  return (
-    <div className="mode-selector">
-      <div className="mode-chips">
-        {modes.map((m) => {
-          const isActive = current === m.value
-          return (
-            <button
-              key={m.value}
-              type="button"
-              className="mode-chip font-mincho"
-              aria-pressed={isActive}
-              onClick={() => onSelect(m.value)}
-              style={{
-                // 枠も背景も置かない。選んでいる長さだけ、ことばが明るく、下に細い線が付く
-                border: 'none',
-                background: 'none',
-                color: isActive ? '#fff' : 'rgba(255,255,255,0.55)',
-                textDecoration: isActive ? 'underline' : 'none',
-                textUnderlineOffset: '6px',
-                textDecorationThickness: '1px',
-                textShadow: '0 1px 8px rgba(0,0,0,0.5)',
-                transition: 'color 0.3s ease',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {m.label}
-            </button>
-          )
-        })}
-      </div>
-      {/* 狭い画面でも、ことばの途中では折り返さない（「。」のあとでだけ折り返す） */}
-      <div className="mode-note font-mincho">
-        {(modes.find((m) => m.value === current)?.note ?? '').split(/(?<=。)/).map((phrase, i) => <span key={i} className="phrase">{phrase}</span>)}
-      </div>
-    </div>
-  )
-}
-
-function diveCountLabel(phase: ScheduleState['phase'], others: number): string {
-  if (phase === 'diving') return others > 0 ? `いま ${others}人が潜航中` : 'いまは貸し切りの海'
-  return others > 0 ? `水面で ${others}人が待機中` : 'まだ誰もいない水面。最初のひとりに。'
-}
-
-type SeaCaption = { word: string, sky: string, clock: string, windSpeed: number, temp: number }
-
-// 見えている海の説明。数字より先に、ことばで伝える（入口の画面では、ことばだけ）
 // 海の名前を、折り返してよい所（「与那国から」のあと）で分けて書く
 function SeaPlaceText({ parts, after = '' }: { parts: [string, string], after?: string }) {
   return <><span className="phrase">{parts[0]}</span><span className="phrase">{parts[1]}{after}</span></>
-}
-
-function SeaCaptionText({ place, sea, align = 'center', numbers = true }: { place: [string, string] | string, sea: SeaCaption | null, align?: 'center' | 'right', numbers?: boolean }) {
-  const parts: [string, string] = typeof place === 'string' ? ['', place] : place
-  return (
-    <div className="sea-caption font-mincho" style={{ textAlign: align }}>
-      <div className="sea-caption-main">{sea ? <><SeaPlaceText parts={parts} after="は、" /><span className="phrase">いま{sea.word}。</span></> : <SeaPlaceText parts={parts} />}</div>
-      {numbers ? <div className="sea-caption-sub">
-        {sea
-          ? <><span>現地 {sea.clock}　{sea.sky}</span><span>風 {Math.round(sea.windSpeed)}m　{Math.round(sea.temp)}℃</span></>
-          : <span aria-hidden="true">&nbsp;</span>}
-      </div> : null}
-    </div>
-  )
 }
 
 // データの出典（それぞれの利用条件で、見える場所に出すことが求められている）
@@ -450,51 +254,30 @@ function DataCredit() {
   )
 }
 
-// 定時潜航の入口（ランディングの既定画面）。画面いっぱいに、いま潜っている回の海の海面を見せる。
-// ことばは 3 つだけ：いまの海、今夜の約束、潜る
-function ScheduledDiveStage({ schedule, sea, othersDiving, othersWaiting, notifyToggle, onJoin, onSolo, isLeaving, inRoom, inviteNote, onInvite, onLeaveRoom }: {
+// 入口。画面いっぱいに、いまの回の海の海面を見せる。
+// ことばは 2 文と「潜る」だけ：どの海か、その海の天気と月（docs/ui-words.md）。人数は出さない
+function EntranceStage({ schedule, seaWord, moonWord, onJoin, isLeaving }: {
   schedule: ScheduleState
-  sea: SeaCaption | null
-  othersDiving: number
-  othersWaiting: number
-  notifyToggle: React.ReactNode
+  /** その海のいまの天気のことば。新しい天気を受け取るまでは null */
+  seaWord: string | null
+  /** 「月が昇る。」「月が昇ったところ。」。分からないときは null */
+  moonWord: string | null
   onJoin: () => void
-  onSolo: () => void
   isLeaving: boolean
-  /** 招待リンクで集まった、仲間だけの部屋にいる */
-  inRoom: boolean
-  inviteNote: string | null
-  onInvite: () => void
-  onLeaveRoom: () => void
 }) {
   const isDiving = schedule.phase === 'diving'
-  const together = inRoom ? '仲間と' : 'みんなで'
-  const others = isDiving ? othersDiving : othersWaiting
-  // schedule が 1 秒ごとに変わるので、描画のたびに計算し直せばよい
-  const now = Date.now()
-  const nightly = getNightlyDive(now)
-  const isNightly = nightly.phase !== 'before'
-  const isToday = new Date(nightly.startsAt).toDateString() === new Date(now).toDateString()
-  const startsAt = formatHour(nightly.startsAt)
-  const tonight = seaPlaceParts(nightly.port, nightly.point)
-
   return (
     <div aria-hidden={isLeaving} className="landing-stage sea-landing" style={{ opacity: isLeaving ? 0 : 1 }}>
       <div className="nightly font-mincho">
-        {inRoom ? <div className="room-badge">仲間の部屋</div> : null}
-        {/* 5 分前からは、それだけを言う */}
-        {nightly.phase === 'gathering' ? (
-          <div className="nightly-title"><span className="phrase">まもなく、</span><SeaPlaceText parts={tonight} after="へ。" /></div>
-        ) : (
-          <>
-            <SeaCaptionText place={seaPlaceParts(schedule.port, schedule.point)} sea={sea} numbers={false} />
-            <div className="nightly-sub">
-              {nightly.phase === 'diving'
-                ? <><span className="phrase">いま、{together}</span><SeaPlaceText parts={tonight} after="に潜っています。" /></>
-                : <><span className="phrase">{isToday ? '今夜' : '明日の夜'}{startsAt}、</span><SeaPlaceText parts={tonight} after="へ。" /><span className="phrase">月が昇る。</span></>}
-            </div>
-          </>
-        )}
+        <div className="nightly-title">
+          <span className="phrase">{isDiving ? 'いま、' : '次は、'}</span><SeaPlaceText parts={seaPlaceParts(schedule.port, schedule.point)} after="。" />
+        </div>
+        {seaWord || moonWord ? (
+          <div className="nightly-sub">
+            {seaWord ? <span className="phrase">いま{seaWord}。</span> : null}
+            {moonWord ? <span className="phrase">{moonWord}</span> : null}
+          </div>
+        ) : null}
       </div>
 
       {/* 海面が見える場所（何も置かない） */}
@@ -509,121 +292,11 @@ function ScheduledDiveStage({ schedule, sea, othersDiving, othersWaiting, notify
         >
           <span className="descend-word font-mincho">{isDiving ? '潜る' : '水面で待つ'}</span>
         </button>
-        <div className="landing-note font-mincho">
-          {isDiving
-            ? `みんなは、いま${formatDepth(scheduledDepth(schedule))}。`
-            : `${formatClock(schedule.remainingInPhase)} 後に、次の25分が始まります`}
-          {isNightly ? `　${diveCountLabel(schedule.phase, others)}` : others > 0 ? `　いま ${others}人` : ''}
-        </div>
-        {/* 招待リンクを知っている人だけが、同じ潜航に集まる。名前もチャットもなく、見えるのは人数だけ */}
         <div className="landing-links">
-          <button type="button" className="hud-btn landing-link" onClick={onInvite} disabled={isLeaving}>
-            <span className="font-mincho">{inRoom ? '仲間をもう一度誘う' : '仲間を誘って潜る'}</span>
-          </button>
-          {inRoom ? (
-            <button type="button" className="hud-btn landing-link" onClick={onLeaveRoom} disabled={isLeaving}>
-              <span className="font-mincho">みんなの海へ</span>
-            </button>
-          ) : null}
-        </div>
-        {inviteNote ? <div className="invite-note font-mincho" role="status">{inviteNote}</div> : null}
-        <div className="landing-links">
-          <button type="button" className="hud-btn landing-link" onClick={onSolo} disabled={isLeaving}>
-            <span className="font-mincho">ひとりで潜る</span>
-          </button>
-          <span className="landing-link nightly-reminder">{notifyToggle}</span>
           <a className="hud-btn landing-link" href="/rules"><span className="font-mincho">決まり</span></a>
         </div>
         <DataCredit />
       </div>
-    </div>
-  )
-}
-
-// ひとりで潜る入口。後ろには、いま潜れば行く海の海面が見える。
-// 海は、みんなで潜るときと同じ決まり（月の出がいちばん近い海）で決まる。選ぶのは長さだけ
-function SoloDiveStage({ port, point, seaWord, moonriseOffsetMin, onDescend, onOpenRestore, onBack, isLeaving }: {
-  port: FathomPort
-  /** 潜る点 */
-  point: { lat: number; lon: number }
-  /** その点のいまの海（みんなで潜る入口と同じ決まりのことば）。新しい天気を受け取るまでは null */
-  seaWord: string | null
-  /** その点の月の出が、いまの何分前（-）・何分後（+）か */
-  moonriseOffsetMin: number | null
-  onDescend: (mode: FathomMode) => void
-  onOpenRestore: () => void
-  onBack: () => void
-  isLeaving: boolean
-}) {
-  const [mode, setMode] = useState<FathomMode>('first')
-  const moonWord = moonriseOffsetMin == null ? null : moonriseOffsetMin >= 0 ? '月が昇る。' : '月が昇ったところ。'
-  return (
-    <div aria-hidden={isLeaving} className="landing-stage sea-landing" style={{ opacity: isLeaving ? 0 : 1 }}>
-      <div className="nightly font-mincho">
-        <div className="nightly-title">
-          <span className="phrase">いまなら、</span><SeaPlaceText parts={seaPlaceParts(port, point)} after="へ。" />
-        </div>
-        {seaWord || moonWord ? (
-          <div className="nightly-sub">
-            {seaWord ? <span className="phrase">いま{seaWord}。</span> : null}
-            {moonWord ? <span className="phrase">{moonWord}</span> : null}
-          </div>
-        ) : null}
-      </div>
-
-      {/* 海面が見える場所（何も置かない） */}
-      <div className="window-slot" aria-hidden="true" />
-
-      <div className="landing-inner">
-        <ModeSelector current={mode} onSelect={setMode} />
-        <button
-          type="button"
-          className={`descend-beacon in-flow ${isLeaving ? 'is-leaving' : ''}`}
-          onClick={() => onDescend(mode)}
-          disabled={isLeaving}
-        >
-          <span className="descend-word font-mincho">潜る</span>
-        </button>
-        <div className="landing-links">
-          <button type="button" className="hud-btn landing-link" onClick={onBack} disabled={isLeaving}>
-            <span className="font-mincho">みんなで潜る</span>
-          </button>
-          <button type="button" className="hud-btn landing-link" onClick={onOpenRestore} disabled={isLeaving}>
-            <span className="font-mincho">かつての座標から潜る</span>
-          </button>
-          <a className="hud-btn landing-link" href="/rules"><span className="font-mincho">決まり</span></a>
-        </div>
-        <DataCredit />
-      </div>
-    </div>
-  )
-}
-
-const MODE_LABELS: Record<FathomMode, string> = {
-  scheduled: '定時潜航',
-  first: 'ひとり潜航',
-  meditate: '瞑想',
-  focus: '集中',
-  sleep: '睡眠',
-}
-
-// 浮上画面の「記録を残す・シェアする」
-// 浮上画面の「この潜航を残す」。スマホでは共有シート（X や Instagram もここから）、PC ではカードを保存する
-function DiveShareActions({ info }: { info: DiveCardInfo }) {
-  const [status, setStatus] = useState<string | null>(null)
-  return (
-    <div className="dive-share font-mincho">
-      <button
-        type="button"
-        className="dive-share-main"
-        onClick={async () => {
-          const result = await shareDiveCard(info)
-          setStatus(result === 'downloaded' ? '潜航カードを保存しました' : result === 'shared' ? '残しました' : null)
-        }}
-      >
-        この潜航を残す
-      </button>
-      <div className="dive-share-status" aria-live="polite">{status ?? ''}</div>
     </div>
   )
 }
@@ -652,101 +325,32 @@ function NotifyToggle({ state, onEnable, onDisable }: {
 
 export function FathomApp() {
   const [progress, setProgress] = useState(0)
-  const [fathomMode, setFathomMode] = useState<FathomMode>('focus')
-  
-  const [sessionPhase, setSessionPhase] = useState<'diving' | 'interval' | 'completed'>('diving')
-  const sessionPhaseRef = useRef<'diving' | 'interval' | 'completed'>('diving')
-  
+
+  const [sessionPhase, setSessionPhase] = useState<'diving' | 'interval'>('diving')
+  const sessionPhaseRef = useRef<'diving' | 'interval'>('diving')
+
   const [resonancePulse, setResonancePulse] = useState(0)
   const [resonanceEnergy, setResonanceEnergy] = useState(0.14)
-
 
   const [hasDescended, setHasDescended] = useState(false)
   const [beaconLeaving, setBeaconLeaving] = useState(false)
   const [beaconMounted, setBeaconMounted] = useState(true)
 
-
-  const [ripples, setRipples] = useState<{id: number, pan: number}[]>([])
-
-  const [elapsedMs, setElapsedMs] = useState(0)
-
-  // 定時潜航
-  const [landingView, setLandingView] = useState<'scheduled' | 'solo'>('scheduled')
-  // 招待リンク（?room=）で集まった、仲間だけの部屋。読み込み直しても同じ部屋に戻れる
-  const [roomId, setRoomId] = useState<string | null>(null)
-  const [inviteNote, setInviteNote] = useState<string | null>(null)
-  useEffect(() => { setRoomId(readRoomFromUrl()) }, [])
-  useEffect(() => {
-    if (!inviteNote) return
-    const id = window.setTimeout(() => setInviteNote(null), 4000)
-    return () => window.clearTimeout(id)
-  }, [inviteNote])
-
-  // 仲間を誘う：部屋がなければ作り、スマホは共有シート、PC はリンクをコピーする
-  const handleInvite = useCallback(async () => {
-    const id = roomId ?? createRoomId()
-    if (!roomId) { writeRoomToUrl(id); setRoomId(id) }
-    const url = roomInviteUrl(id)
-    const text = '一緒に潜ろう。同じ海で、同じ音を聞きながら25分。'
-    if (typeof navigator.share === 'function' && window.matchMedia('(pointer: coarse)').matches) {
-      try { await navigator.share({ title: SITE_NAME, text, url }); return } catch (e) {
-        if ((e as Error).name === 'AbortError') return
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(text + '\n' + url)
-      setInviteNote('招待リンクをコピーしました。LINE などに貼って送ってください')
-    } catch {
-      setInviteNote(url)
-    }
-  }, [roomId])
-
-  const handleLeaveRoom = useCallback(() => {
-    writeRoomToUrl(null)
-    setRoomId(null)
-    setInviteNote(null)
-  }, [])
+  // 水面で、次の回を待っている
   const [scheduledWaiting, setScheduledWaiting] = useState(false)
-  const [lastDiveCount, setLastDiveCount] = useState(1)
-  const maxDiversRef = useRef(1)
 
-  const { seed: selfId, isLoading: isSeedLoading, restoreSeed } = useSelfSeed()
-  const [showRestoreModal, setShowRestoreModal] = useState(false)
-
-  const identity = useMemo(() => {
-    if (!selfId) return makeCrystalIdentity('fathom-loading-seed')
-    return makeCrystalIdentity(selfId)
-  }, [selfId])
+  // 匿名の座標。潜航の記録（検証用の数字）と、通知の登録にだけ使う。画面には出さない
+  const { seed: selfId, isLoading: isSeedLoading } = useSelfSeed()
 
   const descentCtl = useFathomDescent({ durationMs: 8000 })
   const { descent, phase, begin: beginDescent } = descentCtl
   const settled = descent >= 1
 
-  // 定時潜航では、その時間の海（全員共通）の天気を聴く
-  const scheduleActive = fathomMode === 'scheduled' || (beaconMounted && landingView === 'scheduled')
-  const schedule = useDiveSchedule(scheduleActive)
-  // 定時潜航の休憩は、潜り終えた海の海底で過ごす。そのあいだは、次の海ではなく、いま居る海のまま
-  const restingOnSeabed = fathomMode === 'scheduled' && hasDescended && sessionPhase === 'interval'
-  const scheduledSea = restingOnSeabed ? schedule.here : { startsAt: schedule.diveStartsAt, port: schedule.port, point: schedule.point, seabedDepth: schedule.seabedDepth, pointIndex: schedule.pointIndex }
-  // ひとりで潜るときも、海は月で決まる（みんなで潜るときと同じ決め方で、時刻だけが自分の潜り始め）。
-  // 入口では、いま潜れば行く海を 1 分ごとに見直す。潜ったあとは、「潜る」を押した分の海のまま
-  const [soloStartedAt, setSoloStartedAt] = useState(() => Date.now())
-  const soloLanding = beaconMounted && landingView === 'solo'
-  const [soloMinute, setSoloMinute] = useState(() => Math.floor(Date.now() / 60_000) * 60_000)
-  useEffect(() => {
-    if (!soloLanding) return
-    const tick = () => setSoloMinute(Math.floor(Date.now() / 60_000) * 60_000)
-    tick()
-    const id = window.setInterval(tick, 5_000)
-    return () => window.clearInterval(id)
-  }, [soloLanding])
-  const soloChoice = seaForDive(soloMinute)
-  const soloSea = {
-    startsAt: hasDescended ? soloStartedAt : soloMinute,
-    port: soloChoice.port, point: soloChoice.point, seabedDepth: soloChoice.seabedDepth, pointIndex: soloChoice.pointIndex,
-  }
-  // いま居る海（または、これから潜る海）。潜るのは、目印の港の沖の公海
-  const sea = scheduleActive ? scheduledSea : soloSea
+  // 潜る海は全員共通の時計で決まる（入口でも潜航中でも、同じ回の海）
+  const schedule = useDiveSchedule(true)
+  // 休みは、潜り終えた海の海底で過ごす。そのあいだは、次の海ではなく、いま居る海のまま
+  const restingOnSeabed = hasDescended && sessionPhase === 'interval'
+  const sea = restingOnSeabed ? schedule.here : { startsAt: schedule.diveStartsAt, port: schedule.port, point: schedule.point, seabedDepth: schedule.seabedDepth, pointIndex: schedule.pointIndex }
   const divePoint = sea.point
   const weatherName = `${sea.port.name} offshore`
   const { data, loading } = useWeather(weatherName, divePoint)
@@ -755,32 +359,24 @@ export function FathomApp() {
   const rainAmount = (data?.rain1h ?? 0) + (data?.rain3h ?? 0)
   const snowAmount = data?.snow1h ?? 0
   const clouds = data?.clouds ?? 42
-  
-  const surfaceTemp = data?.temp ?? 15.0
 
-  const weatherSnapshot = useMemo(() => {
-    if (!data) return null
-    return { city: data.city, windSpeed, rainAmount, clouds, temp: data.temp, description: data.description } as Record<string, unknown>
-  }, [clouds, data, rainAmount, windSpeed])
+  const surfaceTemp = data?.temp ?? 15.0
 
   // いまの海をひとことで（音と同じ基準）。取得できないときに初期値の天気を言葉にしない
   const seaNow = useMemo(() => {
     if (!data || data.temp == null) return null
     return seaCondition({ windSpeed, rainAmount, snowAmount, clouds, temp: data.temp })
   }, [clouds, data, rainAmount, snowAmount, windSpeed])
+  // 海が切り替わって新しい天気を受け取るまでは、前の海の天気を新しい海の名前で言わない
+  const seaWord = loading || !seaNow ? null : seaNow.word
 
-  // 窓と説明に使う、その海の空。1 分ごとに計算し直せば十分
+  // その回の海の、月の出。入口で「月が昇る。」「月が昇ったところ。」と言う
+  const moonriseOffsetMin = useMemo(() => seaForDive(schedule.diveStartsAt).moonriseOffsetMin, [schedule.diveStartsAt])
   const minuteNow = Math.floor(Date.now() / 60_000) * 60_000
-  const seaCaption = useMemo<SeaCaption | null>(() => {
-    // 海が切り替わって新しい天気を受け取るまでは、前の海の天気を新しい海の名前で見せない
-    if (loading || !data || data.temp == null || !seaNow) return null
-    const { lat, lon } = data.coord
-    const moon = moonState(minuteNow, lat, lon)
-    const plainSky = skyWord(minuteNow, lat, lon)
-    // 夜に、半分以上光る月が出ていれば「月夜」
-    const sky = plainSky === '夜' && moon.altitude > 5 && moon.illumination > 0.45 ? '月夜' : plainSky
-    return { word: seaNow.word, sky, clock: localClock(minuteNow, data.timezone ?? 0), windSpeed, temp: data.temp }
-  }, [data, loading, minuteNow, seaNow, windSpeed])
+  const moonWord = moonriseOffsetMin == null ? null
+    : moonriseOffsetMin - (minuteNow - schedule.diveStartsAt) / 60_000 >= 0 ? '月が昇る。' : '月が昇ったところ。'
+
+  // 窓と光に使う、その海の空。1 分ごとに計算し直せば十分
   const sun = data ? sunPosition(minuteNow, data.coord.lat, data.coord.lon) : null
   const sunAltitude = sun?.altitude ?? 0
   const moon = data ? moonState(minuteNow, data.coord.lat, data.coord.lon) : null
@@ -789,28 +385,21 @@ export function FathomApp() {
   // 視程 10km で霧なし、500m 以下でいちばん濃い
   const fog = data?.visibility != null ? Math.max(0, Math.min(1, (10_000 - data.visibility) / 9_500)) : 0
 
-  // 潜る長さ（海底に着くまでと、そのあと海底で休む時間）
-  const length = diveLength(fathomMode)
-  // 海底までの進み具合 0..1（音の流れに使う）。ひとりで潜るときも、実際の時刻で進む
+  // 海底までの進み具合 0..1（音の流れに使う）
   const diveFraction = !hasDescended || scheduledWaiting || sessionPhase !== 'diving' ? null
-    : fathomMode === 'scheduled' ? (schedule.phase === 'diving' ? schedule.elapsedInPhase / SCHEDULED_DIVE_MS : null)
-    : Math.min(1, elapsedMs / length.diveMs)
+    : schedule.phase === 'diving' ? schedule.elapsedInPhase / SCHEDULED_DIVE_MS : null
   // 海底に着いて終わるので、最後に水面の光へ戻る演出はしない
   const surfaceOutro = 0
-  // いま居る海の、いまの水深（m）。潜っている人だけ
-  const depthMeters = !hasDescended || scheduledWaiting ? null
-    : fathomMode === 'scheduled' ? scheduledDepth(schedule)
-    : sinkingDepth(elapsedMs, sea.seabedDepth, length.diveMs)
+  // いま居る海の、いまの水深（m）。潜っている人だけ。画面には数字で出さない（光の暗さと、ソナーの帯で見せる）
+  const depthMeters = !hasDescended || scheduledWaiting ? null : scheduledDepth(schedule)
   // いまの沈む速さ（m/秒）。雪は、この速さで上へ流れて見える（海底では 0）
   const sinkSpeed = depthMeters == null || sessionPhase !== 'diving' ? 0
-    : fathomMode === 'scheduled' ? (schedule.phase === 'diving' ? sinkingSpeed(schedule.elapsedInPhase, schedule.seabedDepth) : 0)
-    : sinkingSpeed(elapsedMs, sea.seabedDepth, length.diveMs)
+    : schedule.phase === 'diving' ? sinkingSpeed(schedule.elapsedInPhase, schedule.seabedDepth) : 0
   // 着地の進み具合 0..1（最後の 1 分で 0 → 1、海底と休みのあいだは 1）。見ている向きを、真下から前へ上げていく
   const landingFrom = (elapsed: number, diveMs: number) => Math.min(1, Math.max(0, (elapsed - (diveMs - LANDING_MS)) / LANDING_MS))
   const landing = depthMeters == null ? 0
     : sessionPhase !== 'diving' ? 1
-    : fathomMode === 'scheduled' ? (schedule.phase === 'diving' ? landingFrom(schedule.elapsedInPhase, SCHEDULED_DIVE_MS) : 1)
-    : landingFrom(elapsedMs, length.diveMs)
+    : schedule.phase === 'diving' ? landingFrom(schedule.elapsedInPhase, SCHEDULED_DIVE_MS) : 1
   // その点の、いまの月のふだんの海の色と植物プランクトンの量（人工衛星で測った 10 年平均）
   const colourMonth = new Date(sea.startsAt).getUTCMonth() + 1
   const colourKey = `${sea.port.name}|${sea.pointIndex}|${colourMonth}`
@@ -836,22 +425,19 @@ export function FathomApp() {
   const surfaceLightLevel = data
     ? underwaterLight({ sunAltitude, moonAltitude: moon?.altitude ?? -90, moonIllumination: moon?.illumination ?? 0, clouds }, 0, seaColour?.chlorophyll).level
     : 0
-  // ソナー：その潜航の始まりから一定の間隔で音を出す（同じ潜航の人は全員同じ時刻。ひとりなら自分の潜り始めから）
+  // ソナー：その潜航の始まりから一定の間隔で音を出す（同じ回の人は全員同じ時刻）
   const [pingMs] = useState(() => pingIntervalMs())
   const sonar = depthMeters != null
     ? { epochMs: sea.startsAt, intervalMs: pingMs, depthM: depthMeters, seabedM: sea.seabedDepth, pointIndex: sea.pointIndex }
     : null
-  // 休みの最後の 30 秒で暗くなる。みんなで潜るときは次の海の水面から始まり、ひとりで潜るときは入口へ戻る
+  // 休みの最後の 30 秒で暗くなり、次の海の水面から始まる
   const nextDiveFade = restingOnSeabed && schedule.phase === 'surfacing'
     ? Math.max(0, Math.min(1, 1 - schedule.remainingInPhase / END_FADE_MS))
     : 0
-  const soloEndFade = fathomMode !== 'scheduled' && hasDescended && length.restMs != null
-    ? Math.max(0, Math.min(1, 1 - (length.diveMs + length.restMs - elapsedMs) / END_FADE_MS))
-    : 0
 
-  const audio = useDeepSeaAudio({ 
-    enabled: true, 
-    progress, 
+  const audio = useDeepSeaAudio({
+    enabled: true,
+    progress,
     windSpeed,
     rainAmount,
     snowAmount,
@@ -860,17 +446,15 @@ export function FathomApp() {
     descent,
     // 海底で休んでいるあいだは、静かなまま
     resting: hasDescended && sessionPhase !== 'diving',
-    // どの潜り方も海底へ降りて終わり、休みも海底で過ごす（水面へ浮かぶ音の流れにしない）
+    // 海底へ降りて終わり、休みも海底で過ごす（水面へ浮かぶ音の流れにしない）
     onSeabed: true,
-    focusMix: fathomMode === 'scheduled' || fathomMode === 'first',
+    focusMix: true,
     diveFraction,
     sonar,
     seaName: sea.port.name,
     harmonyEpoch: sea.startsAt,
     sunAltitude: data ? sunAltitude : undefined,
   })
-  
-  const { diveTimeMs } = useFathomMemory(audio.running && settled, selfId)
 
   const { setVolume, applySpatial } = audio
 
@@ -884,12 +468,12 @@ export function FathomApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // 潜航をやめて入口へ戻る。音を引かせてから読み込み直すので、潜った記録も残る
+  // 潜航をやめて入口へ戻る。音を引かせてから読み込み直すので、潜った記録も残る。
+  // 以前の招待リンク（?room=）で開いていても、ふつうの入口へ戻る
   const leaveDive = useCallback(() => {
     setVolume(0)
-    // 仲間の部屋にいたら、同じ部屋の入口へ戻る
-    window.setTimeout(() => window.location.assign(roomId ? `/?room=${roomId}` : '/'), 500)
-  }, [setVolume, roomId])
+    window.setTimeout(() => window.location.assign('/'), 500)
+  }, [setVolume])
 
   useEffect(() => {
     const nav = navigator as any
@@ -915,38 +499,23 @@ export function FathomApp() {
     }
   }, [audio.running])
 
-  // 深さと区切りは、実際の時刻から決まる（音が止まっても、海は待たない）
+  // 深さと区切りは、全員共通の時計から決まる（音が止まっても、海は待たない）。
+  // 景色と音には、海底までのどこにいるか（0..1）を渡す
   useEffect(() => {
     if (!settled) return
-    const INITIAL_DEPTH = fathomMode === 'sleep' ? 0.25 : 0.18
+    const INITIAL_DEPTH = 0.18
     const update = () => {
-      let newPhase: 'diving' | 'interval' | 'completed' = 'diving'
+      let newPhase: 'diving' | 'interval' = 'diving'
       let currentDepth = INITIAL_DEPTH
-      let elapsed = 0
-      if (fathomMode === 'scheduled') {
-        // 定時潜航は全員共通の時計で深さが決まる。25 分で本当の海底に着き（最後の 1 分はゆっくり）、休憩の 5 分は海底に留まる。
-        // 景色と音には、海底までのどこにいるか（0..1）を渡す
-        const s = getScheduleState()
-        if (s.phase === 'diving') {
-          const toSeabed = s.seabedDepth > 0 ? scheduledDepth(s) / s.seabedDepth : 0
-          currentDepth = INITIAL_DEPTH + (1.0 - INITIAL_DEPTH) * toSeabed
-        } else {
-          newPhase = 'interval'
-          currentDepth = 1.0
-        }
+      const s = getScheduleState()
+      if (s.phase === 'diving') {
+        const toSeabed = s.seabedDepth > 0 ? scheduledDepth(s) / s.seabedDepth : 0
+        currentDepth = INITIAL_DEPTH + (1.0 - INITIAL_DEPTH) * toSeabed
       } else {
-        // ひとりで潜るときは、選んだ長さで本当の海底に着く（沈み方は同じ）。そのあとは海底で休む
-        const { diveMs, restMs } = diveLength(fathomMode)
-        elapsed = Date.now() - soloStartedAt
-        if (elapsed < diveMs) {
-          currentDepth = INITIAL_DEPTH + (1.0 - INITIAL_DEPTH) * sinkingDepth(elapsed, 1, diveMs)
-        } else {
-          newPhase = restMs == null || elapsed < diveMs + restMs ? 'interval' : 'completed'
-          currentDepth = 1.0
-        }
+        newPhase = 'interval'
+        currentDepth = 1.0
       }
       setProgress(currentDepth)
-      setElapsedMs(elapsed)
       if (sessionPhaseRef.current !== newPhase) {
         sessionPhaseRef.current = newPhase
         setSessionPhase(newPhase)
@@ -955,7 +524,7 @@ export function FathomApp() {
     update()
     const timer = window.setInterval(update, 1000)
     return () => window.clearInterval(timer)
-  }, [settled, fathomMode, soloStartedAt])
+  }, [settled])
 
   const triggerResonance = useCallback((energy: number) => {
     setResonanceEnergy(energy)
@@ -963,7 +532,7 @@ export function FathomApp() {
   }, [])
 
   // 潜る瞬間。水面を抜けるところで、水の音を鳴らす
-  const { triggerSubmerge, triggerGentleCue } = audio
+  const { triggerSubmerge } = audio
   const [divePulse, setDivePulse] = useState(0)
   const startDiveMoment = useCallback(() => {
     setDivePulse((p) => p + 1)
@@ -982,123 +551,44 @@ export function FathomApp() {
     if (sessionPhase === 'interval') {
       // 海底に着いたところ。水面へ抜ける演出はしない
       triggerResonance(0.8)
-      if (fathomMode === 'scheduled') setLastDiveCount(maxDiversRef.current)
-      // 「まず10分」は、海底に着いたら小さな合図を一度だけ鳴らす。続けるかどうかは聞かない
-      if (fathomMode === 'first') triggerGentleCue()
-    } else if (sessionPhase === 'diving' && fathomMode === 'scheduled') {
-      // 次の定時潜航が始まった合図（全員同時に鳴る）
-      maxDiversRef.current = 1
+    } else {
+      // 次の回が始まった合図（全員同時に鳴る）
       startDiveMoment()
       triggerResonance(0.5)
-    } else if (sessionPhase === 'completed' && fathomMode !== 'scheduled') {
-      // ひとりで潜ったときは、休みを終えたら、暗いまま入口へ戻る
-      leaveDive()
     }
-  }, [sessionPhase, triggerResonance, fathomMode, startDiveMoment, triggerGentleCue, leaveDive])
+  }, [sessionPhase, triggerResonance, startDiveMoment])
 
-  const handleRemoteResonance = useCallback((payload: ResonancePulsePayload) => {
-    const peerSeed = (payload as any).senderId || (payload as any).letterId || 'anonymous-tide-seed'
-    const peerDepth = (payload as any).depth ?? progress 
-    // 定時潜航（集中）では、他の人の共鳴は遠くでかすかに届く程度にする
-    const volumeDamp = fathomMode === 'meditate' ? 1.0 : fathomMode === 'scheduled' ? 0.3 : 0.5
-    const damped = Math.max(0.1, Math.min(0.4, payload.energy * 0.6)) * volumeDamp
-    const panValue = audio.triggerSpatialResonance(peerSeed, peerDepth, damped)
-    triggerResonance(damped)
-    const rippleId = Date.now() + Math.random()
-    setRipples(prev => [...prev, { id: rippleId, pan: panValue }])
-    setTimeout(() => {
-      setRipples(prev => prev.filter(r => r.id !== rippleId))
-    }, 3500)
-  }, [audio, triggerResonance, fathomMode, progress])
-
-  // Presence に載せる自分の状態。待機中・潜航中の人数を数えるのに使う
-  const presenceStatus = fathomMode === 'scheduled'
-    ? (hasDescended && sessionPhase !== 'interval' ? 'diving' : 'waiting')
-    : (hasDescended ? 'solo' : 'landing')
-
-  const { latestHeatmapPulse, presenceByStatus } = useRealtimeLetters({
-    roomId: roomId ? roomChannelId(roomId) : ROOM_ID, selfId: selfId || 'loading', selfName: 'visitor', city: data?.city, depth: progress, descent,
-    currentWeatherSnapshot: weatherSnapshot, preferredLang: null, onRemoteResonance: handleRemoteResonance,
-    enableFirstSurfacing: false,
-    firstSurfacingGraceMs: 1600,
-    presenceStatus,
-  })
-
-  // 自分を含む人数。Realtime が繋がらないときも自分 1 人として扱う
-  const diversNow = Math.max(1, presenceByStatus.diving ?? 0)
-  const waitersNow = Math.max(1, presenceByStatus.waiting ?? 0)
-  const isScheduledDiving = fathomMode === 'scheduled' && hasDescended && sessionPhase === 'diving'
-  useEffect(() => {
-    if (isScheduledDiving) maxDiversRef.current = Math.max(maxDiversRef.current, diversNow)
-  }, [isScheduledDiving, diversNow])
-
-  // 潜航 1 回ごとの記録（検証用の数字と「今週 N人」の元データ）
   const currentPortName = sea.port.name
   const currentPortLabel = sea.port.label
 
-  // ロック画面に、いま潜っている海と、その海の様子を出す（「小笠原諸島 — いま穏やか」）。
-  // 海を切り替えた直後は、新しい天気が届くまで海の名前だけにする（前の海の天気を出さない）
+  // ロック画面に、いま潜っている海と、その海の様子を出す（「小笠原諸島から西へ 620 km の海 — いま穏やか」）。
+  // 海を切り替えた直後は、新しい天気が届くまで海の名前だけにする（前の海の天気を出さない）。数字は出さない
   const nowPlayingPlace = currentPortLabel ? seaPlace(sea.port, sea.point) : SITE_NAME
-  const nowPlayingTitle = seaCaption ? `${nowPlayingPlace} — いま${seaCaption.word}` : nowPlayingPlace
+  const nowPlayingTitle = seaWord ? `${nowPlayingPlace} — いま${seaWord}` : nowPlayingPlace
   const nowPlayingAlbum = scheduledWaiting ? '水面で待つ'
     : sessionPhase !== 'diving' ? '海底'
-    : fathomMode === 'scheduled' ? 'みんなで潜る　25分'
-    : fathomMode === 'first' ? 'まず10分'
-    : fathomMode === 'meditate' ? '瞑想　25分'
-    : fathomMode === 'focus' ? '集中　90分'
-    : '睡眠　60分'
+    : '潜航'
   useEffect(() => {
     if (audio.running) setNowPlaying({ title: nowPlayingTitle, album: nowPlayingAlbum })
   }, [audio.running, nowPlayingTitle, nowPlayingAlbum])
 
-  // ロック画面には、残り時間が分かる再生バーを出さない（見せるのは深さだけ）
+  // 潜航 1 回ごとの記録（検証用の数字。画面には出さず、アプリの動きも変えない）
   const openedFromPush = useOpenedFromPush()
   useDiveLog(hasDescended && settled && sessionPhase === 'diving', {
     seed: selfId,
-    mode: fathomMode,
+    mode: 'scheduled',
     port: currentPortName,
-    slotStart: fathomMode === 'scheduled' ? schedule.diveStartsAt : null,
+    slotStart: schedule.diveStartsAt,
     source: openedFromPush ? 'push' : null,
   })
 
-  // 潜航カード用に、潜り始めた時点の情報を覚えておき、浮上した時点で確定させる
-  const isDivingNow = hasDescended && settled && sessionPhase === 'diving'
-  const diveStartRef = useRef<{ at: number, cardAt: number, portLabel: string, portName: string } | null>(null)
-  const [lastDive, setLastDive] = useState<DiveCardInfo | null>(null)
-  useEffect(() => {
-    if (isDivingNow) {
-      const port = sea.port
-      diveStartRef.current = {
-        at: Date.now(),
-        cardAt: fathomMode === 'scheduled' ? schedule.diveStartsAt : soloStartedAt,
-        portLabel: port.label,
-        portName: port.name,
-      }
-      return
-    }
-    const start = diveStartRef.current
-    if (!start) return
-    diveStartRef.current = null
-    setLastDive({
-      startedAt: start.cardAt,
-      minutes: Math.max(1, Math.round((Date.now() - start.at) / 60000)),
-      modeLabel: MODE_LABELS[fathomMode],
-      portLabel: start.portLabel,
-      portName: start.portName,
-      weather: data && data.temp != null ? { windSpeed: data.windSpeed, temp: data.temp, word: seaNow?.word ?? null } : null,
-      companions: fathomMode === 'scheduled' ? maxDiversRef.current : 1,
-    })
-    // 潜航の開始・終了の瞬間だけ反応させる
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isDivingNow])
-
-  // タブが裏にあるとき用の通知。定時潜航に参加している人にだけ、時刻の節目で出す
+  // タブが裏にあるとき用の通知。潜っている人にだけ、時刻の節目で出す（数字は出さない）
   const notifications = useDiveNotifications()
   const { notify } = notifications
   // 毎日の潜航通知。オンにすると、タブが裏にあるときの通知も一緒にオンになる
   const reminder = usePushReminder({ seed: selfId, onEnabled: notifications.enable, onDisabled: notifications.disable })
-  const joinedScheduled = fathomMode === 'scheduled' && (hasDescended || scheduledWaiting)
-  // みんなが集まる時刻を勧める（ほかの時刻にも変えられる）
+  const joinedScheduled = hasDescended || scheduledWaiting
+  // 勧める時刻（ほかの時刻にも変えられる）
   const reminderSuggestion = localMinuteOfDay(getNightlyDive().startsAt)
   // 鍵が未設定のあいだは、今までのタブ内の通知だけを出す
   const notifyToggle = PUSH_PUBLIC_KEY ? (
@@ -1115,23 +605,13 @@ export function FathomApp() {
     if (schedule.phase === 'surfacing' && prev.phase === 'surfacing' && prev.remainingInPhase > 60_000 && schedule.remainingInPhase <= 60_000) {
       void notify('まもなく潜航（1分前）', `${formatClockTime(schedule.diveStartsAt)} ・ ${where}`)
     } else if (prev.phase === 'surfacing' && schedule.phase === 'diving') {
-      void notify('潜航開始', `${where} ・ 海底まで ${schedule.seabedDepth.toLocaleString('ja-JP')} m`)
+      void notify('潜航開始', where)
     } else if (prev.phase === 'diving' && schedule.phase === 'surfacing') {
-      void notify('海底に着きました', `${formatDepth(schedule.here.seabedDepth)}。次の潜航 ${formatClockTime(schedule.diveStartsAt)}`)
+      void notify('海底に着きました', `次の潜航 ${formatClockTime(schedule.diveStartsAt)}`)
     }
   }, [joinedScheduled, notify, schedule])
 
-  // ソロ潜航の区切りも、裏のタブにいる人に知らせる
-  const prevSessionPhaseRef = useRef(sessionPhase)
-  useEffect(() => {
-    const prev = prevSessionPhaseRef.current
-    prevSessionPhaseRef.current = sessionPhase
-    if (fathomMode === 'scheduled' || prev === sessionPhase) return
-    // 眠っている人は起こさない
-    if (sessionPhase === 'interval' && fathomMode !== 'sleep') void notify('海底に着きました', `${formatDepth(sea.seabedDepth)}・${seaPlace(sea.port, sea.point)}`)
-  }, [fathomMode, notify, sessionPhase, sea.seabedDepth, sea.port, sea.point])
-
-  // タブの名前に、いまの深さを出す（残り時間は出さない）
+  // タブの名前に、いまの様子を出す（深さの数字も、残り時間も出さない）
   const defaultTitleRef = useRef<string | null>(null)
   useEffect(() => {
     if (defaultTitleRef.current == null) defaultTitleRef.current = document.title
@@ -1139,7 +619,7 @@ export function FathomApp() {
     if (scheduledWaiting) {
       prefix = `(水面) 次の潜航 ${formatClockTime(schedule.diveStartsAt)}`
     } else if (depthMeters != null) {
-      prefix = `(${Math.round(depthMeters).toLocaleString('ja-JP')} m) ${sessionPhase === 'diving' ? '潜航中' : '海底'}`
+      prefix = sessionPhase === 'diving' ? '(潜航中)' : '(海底)'
     }
     document.title = prefix ? `${prefix} · ${SITE_NAME}` : defaultTitleRef.current
   })
@@ -1151,10 +631,9 @@ export function FathomApp() {
     window.setTimeout(() => setBeaconMounted(false), 650)
   }, [audio, triggerResonance])
 
-  // 定時潜航に参加。潜航中なら途中から合流し、浮上中なら水面で次の潜航を待つ
+  // 潜る。潜航中なら途中から入り、休みのあいだなら水面で次の回を待つ
   const handleJoinScheduled = useCallback(() => {
     if (hasDescended || scheduledWaiting) return
-    setFathomMode('scheduled')
     leaveLanding()
     if (getScheduleState().phase === 'diving') {
       setHasDescended(true)
@@ -1175,24 +654,6 @@ export function FathomApp() {
     triggerResonance(0.5)
   }, [beginDescent, schedule.phase, scheduledWaiting, startDiveMoment, triggerResonance])
 
-  const handleDescend = useCallback((selectedMode: FathomMode) => {
-    if (hasDescended) return
-    setSoloStartedAt(Date.now())
-    setFathomMode(selectedMode)
-    setHasDescended(true)
-    setBeaconLeaving(true)
-    beginDescent()
-    startDiveMoment()
-    void audio.resume()
-    triggerResonance(0.22)
-    window.setTimeout(() => setBeaconMounted(false), 650)
-  }, [audio, beginDescent, hasDescended, startDiveMoment, triggerResonance])
-
-  const uiOpacity = useMemo(() => {
-    if (fathomMode !== 'sleep' || !settled) return 1.0
-    return Math.max(0.08, 1.0 - (Math.max(0, (progress - 0.25) / 0.75)) * 1.5)
-  }, [fathomMode, settled, progress])
-
   if (isSeedLoading || !selfId) {
     return (
        <main className="scene-root" style={{ background: '#02050a' }}>
@@ -1207,14 +668,6 @@ export function FathomApp() {
     <main className="scene-root" style={{ background: '#02050a' }}>
       <style>{hudStyles}</style>
 
-      {showRestoreModal && (
-        <RestoreMemoryModal 
-          onClose={() => setShowRestoreModal(false)} 
-          onRestore={restoreSeed}
-          currentSeed={selfId}
-        />
-      )}
-
       <div style={{ position: 'absolute', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 0 }}>
         <DeepSeaCanvas
           progress={progress}
@@ -1223,15 +676,10 @@ export function FathomApp() {
           clouds={clouds}
           resonancePulse={resonancePulse}
           resonanceEnergy={resonanceEnergy}
-          identity={identity}
-          heatmapPulse={latestHeatmapPulse as any} 
           descent={descent}
-          temp={surfaceTemp} 
+          temp={surfaceTemp}
           isSuspended={!audio.running}
-          diveTimeMs={diveTimeMs}     
-          releaseCount={0} // UIから消したので使用しない
-          sessionPhase={sessionPhase} 
-          companionCount={joinedScheduled ? (sessionPhase === 'interval' || scheduledWaiting ? waitersNow : diversNow) - 1 : 0}
+          sessionPhase={sessionPhase}
           surfaceOutro={surfaceOutro}
           snowAmount={snowAmount}
           fog={fog}
@@ -1258,158 +706,71 @@ export function FathomApp() {
         />
       </div>
 
-      {/* 海底での休みの最後に暗くなり、次の潜航が始まると、次の海の水面から明けていく（ひとりのときは入口へ） */}
+      {/* 海底での休みの最後に暗くなり、次の潜航が始まると、次の海の水面から明けていく */}
       <div
         aria-hidden="true"
         style={{
           position: 'fixed', inset: 0, zIndex: 1, background: '#000', pointerEvents: 'none',
-          opacity: Math.max(nextDiveFade, soloEndFade),
-          transition: nextDiveFade > 0 || soloEndFade > 0 ? 'opacity 1s linear' : 'opacity 3s ease',
+          opacity: nextDiveFade,
+          transition: nextDiveFade > 0 ? 'opacity 1s linear' : 'opacity 3s ease',
         }}
       />
 
       <div className="scene-vignette" />
 
-      <EdgeResonanceOverlay ripples={ripples} />
-
-      <div className="fathom-logo" style={{ opacity: beaconMounted ? 1 : Math.max(0.3, uiOpacity) }}>
+      <div className="fathom-logo">
         M I N A S O K O
       </div>
 
-      {beaconMounted && landingView === 'scheduled' ? (
-        <ScheduledDiveStage
+      {beaconMounted ? (
+        <EntranceStage
           schedule={schedule}
-          sea={seaCaption}
-          othersDiving={presenceByStatus.diving ?? 0}
-          othersWaiting={presenceByStatus.waiting ?? 0}
-          notifyToggle={notifyToggle}
+          seaWord={seaWord}
+          moonWord={moonWord}
           onJoin={handleJoinScheduled}
-          onSolo={() => setLandingView('solo')}
-          isLeaving={beaconLeaving}
-          inRoom={roomId != null}
-          inviteNote={inviteNote}
-          onInvite={handleInvite}
-          onLeaveRoom={handleLeaveRoom}
-        />
-      ) : null}
-
-      {beaconMounted && landingView === 'solo' ? (
-        <SoloDiveStage
-          port={soloSea.port}
-          point={soloSea.point}
-          seaWord={seaCaption?.word ?? null}
-          moonriseOffsetMin={soloChoice.moonriseOffsetMin}
-          onDescend={handleDescend}
-          onOpenRestore={() => setShowRestoreModal(true)}
-          onBack={() => setLandingView('scheduled')}
           isLeaving={beaconLeaving}
         />
       ) : null}
 
-      <div className="hud-overlay" style={{ position: 'absolute', inset: 0, zIndex: 50, opacity: uiOpacity, transition: 'opacity 2s linear', pointerEvents: 'none' }}>
-        
-        {hasDescended && !settled ? (
-          <div className="surface-panel" style={{ opacity: phase === 'descending' && descent > 0.62 ? 0.85 : 0, transition: 'opacity 1.6s ease' }}>
-            {/* 潜り始めに、いま聞こえている海面の音が何なのかを伝える */}
-            <p className="font-mincho surface-panel-text" style={{ color: 'rgba(255,255,255,0.85)' }}>
-              {seaNow ? (
-                <>
-                  {currentPortLabel ? <><SeaPlaceText parts={seaPlaceParts(sea.port, sea.point)} after="は、" /><span className="phrase">いま{seaNow.word}。</span></> : `海は、いま${seaNow.word}。`}
-                  <br/>
-                  {seaNow.audible ? 'その音が、潜るほど遠くなっていく。' : '静かな水面から、ゆっくり沈んでいく。'}
-                </>
-              ) : (
-                <>水面の音が、少しずつ遠くなる。<br/>ここから、深いところへ。</>
-              )}
-            </p>
-          </div>
-        ) : null}
+      <div className="hud-overlay" style={{ position: 'absolute', inset: 0, zIndex: 50, pointerEvents: 'none' }}>
 
         {scheduledWaiting ? (
           <div className="surface-panel" style={{ pointerEvents: 'auto' }}>
-            <p className="font-mincho surface-panel-text" style={{ color: 'rgba(255,255,255,0.85)' }}>
-              水面で、次の潜航を待っています。<br/>{schedule.port.label}
-            </p>
-            <div className="scheduled-clock" style={{ marginTop: 20 }}>
-              {formatClockTime(schedule.diveStartsAt)} 潜航開始 ・ あと {formatClock(schedule.remainingInPhase)}
+            <div className="scheduled-clock">
+              次は {formatClockTime(schedule.diveStartsAt)}
             </div>
-            <div className="font-mincho scheduled-count" style={{ marginTop: 10 }}>
-              {waitersNow > 1 ? `ほかに ${waitersNow - 1}人が水面で待っています` : 'まだ誰もいない水面。最初のひとりです。'}
-            </div>
-            <div style={{ marginTop: 24 }}>{notifyToggle}</div>
-            <button type="button" className="hud-btn landing-link-quiet" style={{ marginTop: 12 }} onClick={leaveDive}>
+            <button type="button" className="hud-btn landing-link-quiet" style={{ marginTop: 24 }} onClick={leaveDive}>
               <span className="font-mincho">入口へ戻る</span>
             </button>
           </div>
         ) : null}
 
-        {hasDescended && settled && sessionPhase === 'interval' && fathomMode === 'scheduled' ? (
+        {hasDescended && settled && sessionPhase === 'interval' ? (
           <div className="surface-panel is-lower" style={{ opacity: 1, transition: 'opacity 3s ease' }}>
             <p className="font-mincho surface-panel-text" style={{ color: 'rgba(255, 255, 255,0.85)' }}>
-              海底に着きました。<br/>
-              {lastDiveCount > 1 ? `今回は ${lastDiveCount}人と潜りました。` : '今回は、貸し切りの海でした。'}<br/>しばらく、何もしなくていい時間です。
+              しばらく、何もしなくていい時間です。
             </p>
-            {/* 休憩の残り時間は出さない。次に潜り始める時刻と海だけ */}
-            <div className="scheduled-clock" style={{ marginTop: 20 }}>
-              次の潜航 {formatClockTime(schedule.diveStartsAt)}
+            {/* 休みの残り時間は出さない。次に潜り始める時刻と海だけ */}
+            <div className="font-mincho" style={{ marginTop: 16, fontSize: 12, opacity: 0.6 }}>
+              <span className="phrase">次は {formatClockTime(schedule.diveStartsAt)}、</span><SeaPlaceText parts={seaPlaceParts(schedule.port, schedule.point)} after="へ。" />
             </div>
-            <div className="font-mincho" style={{ marginTop: 10, fontSize: 12, opacity: 0.6 }}>
-              <SeaPlaceText parts={seaPlaceParts(schedule.port, schedule.point)} after="へ" />
-            </div>
-            <div style={{ pointerEvents: 'auto', display: 'inline-block' }}>
-              {lastDive ? <DiveShareActions info={lastDive} /> : null}
-              <div style={{ marginTop: 12 }}>{notifyToggle}</div>
-            </div>
-          </div>
-        ) : null}
-
-        {/* ひとりで潜って、海底に着いたあと（眠っている人には出さない） */}
-        {hasDescended && settled && sessionPhase === 'interval' && fathomMode !== 'scheduled' && fathomMode !== 'sleep' ? (
-          <div className="surface-panel is-lower" style={{ opacity: 1, transition: 'opacity 3s ease' }}>
-            <p className="font-mincho surface-panel-text" style={{ color: 'rgba(255, 255, 255,0.85)' }}>
-              海底に着きました。<br/>
-              {length.restMs == null ? '好きなだけ、ここに。' : 'しばらく、何もしなくていい時間です。'}
-            </p>
-            <div style={{ pointerEvents: 'auto', display: 'inline-block' }}>
-              {lastDive ? <DiveShareActions info={lastDive} /> : null}
-            </div>
+            <div style={{ pointerEvents: 'auto', display: 'inline-block', marginTop: 20 }}>{notifyToggle}</div>
           </div>
         ) : null}
 
         {hasDescended && settled ? (
           <>
-            {/* 深さだけを出す（残り時間は出さない） */}
-            {depthMeters != null ? (
+            {/* 真下の海底までの距離を、音で測る帯（数字は出さない） */}
+            {sonar ? (
               <div className={`hud-bottom-left ${visibilityClass(settled, 2)}`}>
-                <div className="hud-btn hud-clock hud-depth" aria-live="off">
-                  <span className="font-mincho">
-                    {formatDepth(depthMeters)}{sessionPhase !== 'diving' ? '　海底' : ''}
-                  </span>
-                </div>
-                {/* 真下の海底までの距離を、音で測る帯 */}
-                {sonar ? (
-                  <EchoStrip
-                    startsAt={sea.startsAt}
-                    diveMs={fathomMode === 'scheduled' ? SCHEDULED_DIVE_MS : length.diveMs}
-                    seabedM={sea.seabedDepth}
-                    intervalMs={pingMs}
-                    landed={sessionPhase !== 'diving'}
-                  />
-                ) : null}
+                <EchoStrip
+                  startsAt={sea.startsAt}
+                  diveMs={SCHEDULED_DIVE_MS}
+                  seabedM={sea.seabedDepth}
+                  intervalMs={pingMs}
+                />
               </div>
             ) : null}
-
-            <div className={`hud-top-right ${visibilityClass(settled, 3)}`} style={{ textAlign: 'right' }}>
-              <SeaCaptionText place={currentPortLabel ? seaPlaceParts(sea.port, sea.point) : (data?.city ?? '')} sea={seaCaption} align="right" />
-              {fathomMode === 'scheduled' ? (
-                <div className="font-mincho hud-presence">
-                  {roomId ? '仲間の部屋　' : isNightlyDive(schedule.diveStartsAt) && sessionPhase !== 'interval' ? 'みんなの潜航　' : ''}
-                  {sessionPhase === 'interval'
-                    ? (waitersNow > 1 ? `海底に ${waitersNow}人` : '海底にあなたひとり')
-                    : (diversNow > 1 ? `${diversNow}人で潜っています` : 'いまは貸し切りの海')}
-                </div>
-              ) : null}
-            </div>
 
             <div className={`hud-bottom-right ${visibilityClass(settled, 4)}`}>
               {/* 海の時計は止まらないので、一時停止は置かない。電話などで音が止まったときだけ再開を出す */}
@@ -1422,7 +783,6 @@ export function FathomApp() {
                 <span className="font-mincho">{sessionPhase === 'diving' ? '浮上する' : '終わる'}</span>
               </button>
             </div>
-
           </>
         ) : null}
       </div>

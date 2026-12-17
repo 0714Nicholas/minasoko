@@ -1,9 +1,7 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
-import { generateFathomCoordinate, isValidFathomCoordinate, formatCoordinateForSystem } from '@/lib/identity/coordinates'
-import { getSupabaseClient } from '@/lib/supabase/client'
-import { karmaExists } from '@/lib/supabase/karma'
+import { useState, useEffect } from 'react'
+import { generateFathomCoordinate, isValidFathomCoordinate } from '@/lib/identity/coordinates'
 
 const SEED_KEY = 'fathom:self-id'
 
@@ -21,6 +19,7 @@ function writeStoredSeed(seed: string): boolean {
   }
 }
 
+// 匿名の座標。この端末にだけ残し、潜航の記録（検証用の数字）と通知の登録にだけ使う。画面には出さない
 export function useSelfSeed() {
   const [seed, setSeed] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -38,21 +37,5 @@ export function useSelfSeed() {
     setIsLoading(false)
   }, [])
 
-  // 座標を知っていれば復帰できる設計（アカウントは持たない）。
-  // 訪れたことのある座標には crystal_karma の行があるので、それで実在を確かめる（その 1 行だけを問い合わせる）
-  const restoreSeed = useCallback(async (inputSeed: string) => {
-    const formatted = formatCoordinateForSystem(inputSeed)
-    if (!isValidFathomCoordinate(formatted)) return false
-
-    const supabase = getSupabaseClient()
-    if (supabase) {
-      if (!(await karmaExists(supabase, formatted))) return false
-    }
-
-    if (!writeStoredSeed(formatted)) return false
-    window.location.reload()
-    return true
-  }, [])
-
-  return { seed, isLoading, restoreSeed }
+  return { seed, isLoading }
 }
