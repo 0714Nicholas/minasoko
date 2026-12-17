@@ -161,6 +161,8 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             resonancePulse={props.resonancePulse}
             lightLevel={lightLevel}
             lightColor={lightColor}
+            lightLux={props.light?.lux ?? null}
+            chlorophyll={props.seaColour?.chlorophyll}
             depthM={props.depthM ?? null}
             sinkSpeed={props.sinkSpeed ?? 0}
             windDeg={props.windDeg ?? 0}
@@ -173,6 +175,8 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             resonancePulse={props.resonancePulse}
             lightLevel={lightLevel}
             lightColor={lightColor}
+            lightLux={props.light?.lux ?? null}
+            chlorophyll={props.seaColour?.chlorophyll}
             depthM={props.depthM ?? null}
             sinkSpeed={props.sinkSpeed ?? 0}
             windDeg={props.windDeg ?? 0}
