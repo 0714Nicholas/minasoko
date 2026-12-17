@@ -1,6 +1,7 @@
 'use client'
 
 import { createClient, SupabaseClient } from '@supabase/supabase-js'
+import { canWriteFromBrowser } from './writes'
 
 let cached: SupabaseClient | null = null
 
@@ -65,7 +66,7 @@ export type InsertLetterArgs = {
  */
 export async function insertLetterArchive(args: InsertLetterArgs): Promise<void> {
   const client = getSupabaseClient()
-  if (!client) return
+  if (!client || !canWriteFromBrowser()) return
 
   try {
     const { error } = await client.from('letters').insert({
@@ -124,7 +125,7 @@ export async function fetchArchivedLetters(
  */
 export async function buryLetter(letterId: string, authorId: string): Promise<boolean> {
   const client = getSupabaseClient()
-  if (!client) return false
+  if (!client || !canWriteFromBrowser()) return false
 
   const { error } = await client.rpc('bury_letter', {
     p_letter_id: letterId,
@@ -149,7 +150,7 @@ export async function recordLetterEcho(
   depth: number | null
 ): Promise<void> {
   const client = getSupabaseClient()
-  if (!client) return
+  if (!client || !canWriteFromBrowser()) return
 
   try {
     const { error } = await client.rpc('echo_letter', {

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { PORTS } from '@/lib/scene/ports'
 import { isValidFathomCoordinate } from '@/lib/identity/coordinates'
 import { getServerSupabase } from '@/lib/supabase/server'
+import { canWriteFromServer } from '@/lib/supabase/writes'
 
 const MODES = new Set(['scheduled', 'first', 'meditate', 'focus', 'sleep'])
 const PORT_NAMES = new Set(PORTS.map((p) => p.name))
@@ -31,6 +32,8 @@ export async function POST(req: NextRequest) {
     (source == null || source === 'push')
 
   if (!valid) return NextResponse.json({ error: 'invalid payload' }, { status: 400 })
+  // 本番でないとき（ローカルやプレビューで試したとき）は、記録を残さない
+  if (!canWriteFromServer()) return NextResponse.json({ ok: false, reason: 'not production' }, { status: 202 })
 
   const supabase = getServerSupabase()
   if (!supabase) return NextResponse.json({ ok: false, reason: 'supabase not configured' }, { status: 202 })
