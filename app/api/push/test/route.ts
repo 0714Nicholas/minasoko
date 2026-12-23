@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { nextDiveStartFrom } from '@/lib/schedule/diveSchedule'
 import {
   deliver,
-  fetchSlotWeather,
+  fetchSeaWeather,
   getAdminSupabase,
   isPushConfigured,
   testMessage,
@@ -13,7 +12,7 @@ import { isAllowedPushEndpoint } from '@/lib/push/shared'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-// 「試しに送る」。登録済みの通知先にだけ、次の潜航の海を 1 通送る
+// 「試しに送る」。登録済みの通知先にだけ、いま月が選んでいる海を 1 通送る
 export async function POST(req: NextRequest) {
   let endpoint: unknown
   try {
@@ -36,9 +35,9 @@ export async function POST(req: NextRequest) {
   if (!data) return NextResponse.json({ error: 'not subscribed' }, { status: 404 })
 
   const subscription = data as StoredSubscription
-  const slot = nextDiveStartFrom(Date.now())
-  const weather = await fetchSlotWeather(req.nextUrl.origin, slot)
-  const result = await deliver(subscription, testMessage(slot, subscription.time_zone, weather))
+  const now = Date.now()
+  const weather = await fetchSeaWeather(req.nextUrl.origin, now)
+  const result = await deliver(subscription, testMessage(now, weather))
 
   if (result === 'gone') {
     await supabase.from('push_subscriptions').delete().eq('endpoint', endpoint)

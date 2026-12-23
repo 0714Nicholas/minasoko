@@ -20,7 +20,6 @@ export interface DeepSeaCanvasProps {
   clouds?: number
   rainAmount?: number
   temp?: number
-  sessionPhase?: string
   descent?: number
   isSuspended?: boolean
   resonancePulse?: number
