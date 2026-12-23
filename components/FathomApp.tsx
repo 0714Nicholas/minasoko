@@ -70,12 +70,17 @@ const hudStyles = `
 
   /* 潜っているあいだの「浮上する」。入口の「潜る」と同じ書体・大きさ・高さ。ふだんは見えない */
   .surface-control {
-    position: absolute; left: 0; width: 100%; bottom: 16vh;
+    position: absolute; left: 0; width: 100%;
+    /* iPhone では 100vh がバーの下まで含むので、見えている高さ（100dvh）から数える */
+    bottom: calc(100vh - 100dvh + 16dvh);
     display: flex; flex-direction: column; align-items: center;
-    opacity: 0; pointer-events: none; transition: opacity 1.6s ease;
+    opacity: 0; pointer-events: none; transition: opacity 2.5s ease;
   }
-  .surface-control.is-shown, .surface-control:has(:focus-visible) { opacity: 1; pointer-events: auto; transition-duration: 0.5s; }
-  .surface-control .surface-button { padding: 14px 44px; text-transform: none; }
+  .surface-control.is-shown, .surface-control:has(:focus-visible) { opacity: 1; pointer-events: auto; transition-duration: 1.5s; }
+  /* 暗い海の中で、文字だけが手前に浮かないよう、まわりの雪に近い淡さにする */
+  .surface-control .surface-button { padding: 14px 44px; text-transform: none; color: rgba(255, 255, 255, 0.55); text-shadow: none; }
+  .surface-control .surface-button:focus-visible { color: rgba(255, 255, 255, 0.88); }
+  @media (hover: hover) { .surface-control .surface-button:hover { color: rgba(255, 255, 255, 0.88); } }
   .surface-control:not(.is-shown):not(:has(:focus-visible)) .surface-button { pointer-events: none; }
   .surface-control .descend-word { font-size: 20px; letter-spacing: 0.4em; margin-right: -0.4em; }
   .surface-control .surface-resume { position: absolute; bottom: 100%; font-size: 13px; text-transform: none; letter-spacing: 0.1em; padding: 12px 16px; }
@@ -197,7 +202,7 @@ const hudStyles = `
     .sea-landing .landing-inner { flex-direction: column; padding: 0; }
 
     /* 入口の「潜る」は右の列にあるので、潜航中は高さを合わせず、下の端に置く（海底のことばと重ねない） */
-    .surface-control { bottom: 16px !important; }
+    .surface-control { top: auto !important; bottom: calc(100vh - 100dvh + 16px) !important; }
     .surface-panel, .surface-panel.is-lower { top: 46%; }
     .surface-panel-text { font-size: 13px; line-height: 1.8; }
   }
@@ -545,10 +550,11 @@ export function FathomApp() {
 
   // 潜る。いつ押しても、その海の水面から沈み始める
   const { start: startDive } = dive
-  const [beaconBottom, setBeaconBottom] = useState<number | null>(null)
+  const [beaconTop, setBeaconTop] = useState<number | null>(null)
+  const hudRef = useRef<HTMLDivElement>(null)
   const handleDive = useCallback((button: HTMLElement) => {
     if (hasDescended) return
-    setBeaconBottom(window.innerHeight - button.getBoundingClientRect().bottom)
+    setBeaconTop(button.getBoundingClientRect().top - (hudRef.current?.getBoundingClientRect().top ?? 0))
     leaveLanding()
     startDive()
     beginDescent()
@@ -623,7 +629,7 @@ export function FathomApp() {
         />
       ) : null}
 
-      <div className="hud-overlay" style={{ position: 'absolute', inset: 0, zIndex: 50, pointerEvents: 'none' }}>
+      <div ref={hudRef} className="hud-overlay" style={{ position: 'absolute', inset: 0, zIndex: 50, pointerEvents: 'none' }}>
 
         {onSeabed ? (
           <div
@@ -644,7 +650,7 @@ export function FathomApp() {
         {/* 海の時計は止まらないので、一時停止は置かない。電話などで音が止まったときだけ「音を再開する」を出す */}
         {hasDescended && settled ? (
           <SurfaceControl
-            bottomPx={beaconBottom}
+            topPx={beaconTop}
             audioRunning={audio.running}
             onSurface={leaveDive}
             onResumeAudio={() => { beginDescent(); void audio.resume(); triggerResonance(0.18) }}
