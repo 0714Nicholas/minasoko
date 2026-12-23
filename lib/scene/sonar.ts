@@ -1,19 +1,11 @@
-// ソナー（docs/rules-draft.md「海底（音で知る）」）。
+// ソナー。アプリではもう鳴らさない。前の音との聴き比べ（/listen/compare）のために残している。
 // 音を出す間隔は人が決め（一定）、こだまが返る時間は物理が決める。
 // 音を出す時刻は、潜り始めから数える。
 
 /** 水の中の音の速さ（m/s） */
 export const SOUND_SPEED = 1500
-/** 音を出す間隔（ミリ秒）。聞いて決めるまでの案は 10 秒 */
+/** 音を出す間隔（ミリ秒） */
 export const DEFAULT_PING_MS = 10_000
-/** 聞き比べのために、試すときだけ ?ping=8 のように選べる間隔（秒） */
-const TRY_PING_S = [8, 10, 15]
-
-export function pingIntervalMs(): number {
-  if (typeof window === 'undefined') return DEFAULT_PING_MS
-  const s = Number(new URLSearchParams(window.location.search).get('ping'))
-  return TRY_PING_S.includes(s) ? s * 1000 : DEFAULT_PING_MS
-}
 
 /** 時刻 nowMs より前で、いちばん新しく音を出した時刻 */
 export function lastPingAt(nowMs: number, epochMs: number, intervalMs: number): number {

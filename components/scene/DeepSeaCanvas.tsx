@@ -12,7 +12,6 @@ import { OFFSHORE } from '@/lib/scene/offshoreData'
 import { SurfaceLight } from './SurfaceLight'
 import { EntryBubbles, SoundBubbles } from './SoundVisuals'
 import type { UnderwaterLight } from '@/lib/scene/light'
-import type { SonarState } from '@/lib/scene/sonar'
 
 export interface DeepSeaCanvasProps {
   progress?: number
@@ -58,8 +57,8 @@ export interface DeepSeaCanvasProps {
   seaColour?: SeaColour | null
   /** 正直な光。渡すと、光を受けて見えるものは、この明るさでしか見えない */
   light?: UnderwaterLight | null
-  /** ソナー（音を出す時刻と、海底の深さ）。海底は、音で知る */
-  sonar?: (SonarState & { pointIndex: number }) | null
+  /** その点の海底の深さと、海底の傾きのデータの番号。潜っていないときは null */
+  seabed?: { depthM: number, pointIndex: number } | null
   /** いまの水深（m）。潜っていないときは null */
   depthM?: number | null
   /** いまの沈む速さ（m/秒） */
@@ -195,9 +194,9 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
           <SeabedFloor
             gaze={gaze}
             depthM={props.depthM ?? null}
-            seabedM={props.sonar?.seabedM ?? null}
+            seabedM={props.seabed?.depthM ?? null}
             sinkSpeed={props.sinkSpeed ?? 0}
-            slope={seabedSlope(props.seaName, props.sonar?.pointIndex)}
+            slope={seabedSlope(props.seaName, props.seabed?.pointIndex)}
             viewAzimuth={props.moonAzimuth ?? 90}
             light={props.light}
             chlorophyll={props.seaColour?.chlorophyll}

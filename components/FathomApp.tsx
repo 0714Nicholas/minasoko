@@ -16,7 +16,6 @@ import { useFathomDescent } from '@/hooks/useFathomDescent'
 import type { FathomPort } from '@/lib/scene/ports'
 import { underwaterLight } from '@/lib/scene/light'
 import { loadSeaColour, type SeaColour } from '@/lib/scene/seaColour'
-import { pingIntervalMs } from '@/lib/scene/sonar'
 import { SITE_NAME } from '@/lib/site'
 import { setNowPlaying } from '@/lib/audio/backgroundPlayback'
 import { useOwnDive, type OwnDive } from '@/hooks/useOwnDive'
@@ -368,7 +367,7 @@ export function FathomApp() {
   const progress = !hasDescended || !settled ? 0 : 0.18 + 0.82 * (dive.depthM / sea.seabedDepth)
   // 海底に着いて終わるので、最後に水面の光へ戻る演出はしない
   const surfaceOutro = 0
-  // いま居る海の、いまの水深（m）。潜っている人だけ。画面には数字で出さない（光の暗さと、こだまが返るまでの時間で分かる）
+  // いま居る海の、いまの水深（m）。潜っている人だけ。画面には数字で出さない（光の暗さで分かる）
   const depthMeters = hasDescended ? dive.depthM : null
   // いまの沈む速さ（m/秒）。雪は、この速さで上へ流れて見える（海底では 0）
   const sinkSpeed = dive.speed
@@ -400,12 +399,6 @@ export function FathomApp() {
   const surfaceLightLevel = data
     ? underwaterLight({ sunAltitude, moonAltitude: moon?.altitude ?? -90, moonIllumination: moon?.illumination ?? 0, clouds }, 0, seaColour?.chlorophyll).level
     : 0
-  // ソナー：潜り始めから一定の間隔で音を出す
-  const [pingMs] = useState(() => pingIntervalMs())
-  const sonar = depthMeters != null && startedAt != null
-    ? { epochMs: startedAt, intervalMs: pingMs, depthM: depthMeters, seabedM: sea.seabedDepth, pointIndex: sea.pointIndex }
-    : null
-
   const audio = useDeepSeaAudio({
     enabled: true,
     progress,
@@ -421,7 +414,8 @@ export function FathomApp() {
     onSeabed: true,
     focusMix: true,
     diveFraction,
-    sonar,
+    // ピンクノイズと、その海の風・雨・雪だけ（2026-12-23 に聴き比べて決めた）
+    plain: true,
     seaName: sea.port.name,
     harmonyEpoch: startedAt ?? dive.chosenAt,
     sunAltitude: data ? sunAltitude : undefined,
@@ -605,7 +599,7 @@ export function FathomApp() {
           light={honestLight}
           surfaceLightLevel={surfaceLightLevel}
           seaColour={seaColour}
-          sonar={sonar}
+          seabed={hasDescended ? { depthM: sea.seabedDepth, pointIndex: sea.pointIndex } : null}
           depthM={depthMeters}
           sinkSpeed={sinkSpeed}
           landing={landing}
