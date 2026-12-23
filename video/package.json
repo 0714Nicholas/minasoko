@@ -4,7 +4,7 @@
   "description": "Minasoko の紹介映像（縦 30 秒）。本物のアプリのコマを撮って、Remotion で組む",
   "scripts": {
     "capture": "node capture/capture.mjs",
-    "audio": "node capture/audio.mjs",
+    "audio": "node capture/audio.mjs && node scripts/to-wav.mjs",
     "prestudio": "node scripts/copy-font.mjs",
     "studio": "remotion studio src/index.ts",
     "prerender": "node scripts/copy-font.mjs",

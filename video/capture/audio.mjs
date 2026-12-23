@@ -1,18 +1,17 @@
 // コマを撮ったのと同じ時刻・同じ海で、アプリの本物の音を、本物の時間のまま録る。
 // 時計は Date.now だけをずらす（コマを撮った時刻に合わせる）。音は Web Audio の出口から分けて録る。
-// 使い方：npm run capture のあとで node capture/audio.mjs
+// 使い方：npm run capture のあとで npm run audio（回の名前は src/captured.json から読む）
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
+import { CHROME, CHROME_ARGS, PROFILE, SCENES, SETTLE_MS, URL } from './scenes.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '..')
 const meta = JSON.parse(fs.readFileSync(path.join(root, 'src', 'captured.json'), 'utf8'))
-const outDir = path.join(root, 'public', 'audio')
+const outDir = path.join(root, 'public', 'audio', meta.take)
 fs.mkdirSync(outDir, { recursive: true })
-const URL = process.env.MINASOKO_URL ?? 'http://localhost:3001/'
-const CHROME = process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 const VIEW = { width: 405, height: 720, deviceScaleFactor: 1, isMobile: true, hasTouch: true }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -57,7 +56,8 @@ const shim = (offsetMs) => `
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,
-  args: ['--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required', '--hide-scrollbars'],
+  userDataDir: PROFILE,
+  args: CHROME_ARGS,
   defaultViewport: VIEW,
 })
 const page = await browser.newPage()
@@ -89,29 +89,38 @@ async function save(name) {
 }
 
 if (!(await waitFor(async () => (await text('.nightly')).includes('いま'), 30_000))) throw new Error('入口の天気が届かない')
-await clickByText('ひとりで潜る')
-if (!(await waitFor(async () => /いま.+。/.test(await text('.nightly-sub')), 30_000))) throw new Error('ひとりの海の天気が届かない')
 // コマのときに「潜る」を押した時刻まで待つ
 const wait = meta.diveStartClock - (await pageNow())
 if (wait < 0) throw new Error(`入口に着くのが遅すぎた（${Math.round(-wait)} ms）。LEAD を大きくする`)
 await sleep(wait)
 console.log('entrance:', (await text('.nightly')).replace(/\n/g, ' / '), `（読み込みから ${Math.round((Date.now() - loadedAt) / 1000)} 秒）`)
 
-// A：「潜る」を押したところから録る（映像では 2 秒目）
-await clickByText('潜る') // 音は押した瞬間に始まるので、録音の口は押したあとにできる
-await sleep(50)
+// A：「潜る」を押したところから録る（音は押した瞬間に始まるので、録音の口は押したあとにできる）
+const PRESS_LAG = 50
+await clickByText('潜る')
+await sleep(PRESS_LAG)
 await page.evaluate(() => window.__record())
-await sleep((meta.clips.A.frames - meta.clickFrames.dive) / meta.fps * 1000)
+await sleep((SCENES.A.seconds - SCENES.A.diveAt) * 1000)
 await save('A')
 
-for (const name of ['B', 'C']) {
-  const clip = meta.clips[name]
-  await setClock(clip.startClock - 12_000)
-  await sleep(12_000)
-  await page.evaluate(() => window.__record())
-  // 海底の音は、ことばの下でも少し続けるので、4 秒長めに録る
-  await sleep(clip.frames / meta.fps * 1000 + (name === 'C' ? 4000 : 0))
-  await save(name)
-  console.log(name, await page.evaluate(() => document.title))
-}
+// B：潜り始めて 4 分
+await setClock(meta.clips.B.startClock - SETTLE_MS)
+await sleep(SETTLE_MS)
+await page.evaluate(() => window.__record())
+await sleep(SCENES.B.seconds * 1000)
+await save('B')
+
+// CD：海底に着くところから、浮上して、水面の音が消えるまでを続けて録る（D の頭は riseStartClock から数える）
+await setClock(meta.clips.C.startClock - SETTLE_MS)
+await sleep(meta.clips.C.startClock - (await pageNow()))
+await page.evaluate(() => window.__record())
+const recordedFrom = await pageNow()
+await sleep(meta.riseStartClock - (await pageNow()))
+await clickByText('浮上する')
+const pressedAt = await pageNow()
+await sleep(meta.riseMs + (SCENES.D.seconds - SCENES.D.beforeBreach) * 1000)
+await save('CD')
+const late = Math.max(Math.abs(recordedFrom - meta.clips.C.startClock), Math.abs(pressedAt - meta.riseStartClock))
+if (late > 100) throw new Error(`音の時刻が、コマと ${Math.round(late)} ms ずれた。もう一度録る`)
+console.log('C の頭のずれ（ms）', Math.round(recordedFrom - meta.clips.C.startClock), '押した時刻のずれ（ms）', Math.round(pressedAt - meta.riseStartClock))
 await browser.close()
