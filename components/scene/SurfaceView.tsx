@@ -338,10 +338,10 @@ const fragmentShader = `
 
 const sm = (x: number, a: number, b: number) => THREE.MathUtils.smoothstep(x, a, b)
 
-// 大気の屈折で、見える高さが上がる量（度）。Bennett (1982)、気温 10℃・1010 hPa のとき
+// 大気の屈折で、見える高さが上がる量（度）。本当の高さから求める Sæmundsson (1986) の式、気温 10℃・1010 hPa のとき
 function refraction(altDeg: number): number {
   const h = Math.max(-1.5, altDeg)
-  return 1 / Math.tan(((h + 7.31 / (h + 4.4)) * Math.PI) / 180) / 60
+  return 1.02 / Math.tan(((h + 10.3 / (h + 5.11)) * Math.PI) / 180) / 60
 }
 // 円盤の縦の大きさが、屈折で何倍になるか（上の縁と下の縁の、上がり方の差から）
 function squash(altDeg: number, radiusDeg: number): number {
@@ -505,7 +505,7 @@ export function SurfaceView({
     u.uPixel.value = (2 * tanHalf) / Math.max(1, size.height)
     u.uSkyHalf.value = (halfWidthDeg * Math.PI) / 180
     // 太陽と月の位置（見ている向きからの角度を、画面の上の位置にする）。
-    // 見える高さは、大気の屈折で少し上がる（Bennett の式）。上の縁と下の縁で上がり方が違うので、縦につぶれる
+    // 見える高さは、大気の屈折で少し上がる。上の縁と下の縁で上がり方が違うので、縦につぶれる
     const sunApp = sunAltitude + refraction(sunAltitude)
     const moonApp = moonAltitude + refraction(moonAltitude)
     const sunP = u.uSunP.value as THREE.Vector2
