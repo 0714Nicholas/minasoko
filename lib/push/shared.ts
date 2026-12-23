@@ -33,7 +33,7 @@ export function isValidTimeZone(timeZone: string): boolean {
   }
 }
 
-// 知らせる時刻は、使う人が 30 分刻みで選ぶ（0 = 0:00、1410 = 23:30）。その時刻に「次の潜航」を知らせる
+// 知らせる時刻は、使う人が 30 分刻みで選ぶ（0 = 0:00、1410 = 23:30）。その時刻に、月が選んでいる海を知らせる
 export function isValidRemindMinute(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 1410 && value % 30 === 0
 }

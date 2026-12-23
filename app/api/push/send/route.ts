@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { nextDiveStartFrom } from '@/lib/schedule/diveSchedule'
 import {
   dateIn,
   deliver,
-  fetchSlotWeather,
+  fetchSeaWeather,
   getAdminSupabase,
   hasCronSecret,
   isPushConfigured,
@@ -19,8 +18,7 @@ const TICK_MS = 30 * 60 * 1000
 // 定期実行が遅れても、選んだ時刻から 10 分より離れては送らない
 const MAX_DRIFT_MS = 10 * 60 * 1000
 
-// Supabase の pg_cron から毎時 :00 と :30 に呼ばれ、その時刻を選んだ人に「次の潜航」を知らせる
-// （潜航の時刻は海が決めるので、選んだ時刻とは揃わない。知らせるのは、その時刻のあとに始まる最初の潜航）
+// Supabase の pg_cron から毎時 :00 と :30 に呼ばれ、その時刻を選んだ人に、いま月が選んでいる海を知らせる
 export async function POST(req: NextRequest) {
   if (!hasCronSecret(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   if (!isPushConfigured()) return NextResponse.json({ error: 'push not configured' }, { status: 503 })
@@ -44,16 +42,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, tick: new Date(tick).toISOString(), sent: 0, gone: 0, failed: 0 })
   }
 
-  const slot = nextDiveStartFrom(now)
-
-  // 海は全員共通なので、天気は 1 回だけ取る
-  const weather = await fetchSlotWeather(req.nextUrl.origin, slot)
+  // 海は時刻だけで決まり、送る人全員に同じなので、天気は 1 回だけ取る
+  const weather = await fetchSeaWeather(req.nextUrl.origin, now)
 
   let sent = 0
   let gone = 0
   let failed = 0
   await Promise.all(subscriptions.map(async (subscription) => {
-    const result = await deliver(subscription, reminderMessage(slot, subscription.time_zone, weather))
+    const result = await deliver(subscription, reminderMessage(now, weather))
     if (result === 'sent') {
       sent += 1
       await supabase
@@ -68,5 +64,5 @@ export async function POST(req: NextRequest) {
     }
   }))
 
-  return NextResponse.json({ ok: true, tick: new Date(tick).toISOString(), slot: new Date(slot).toISOString(), sent, gone, failed })
+  return NextResponse.json({ ok: true, tick: new Date(tick).toISOString(), sent, gone, failed })
 }

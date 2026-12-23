@@ -80,7 +80,7 @@ export function restoreBackgroundPlayback() {
   if (keepAlive?.paused) keepAlive.play().catch(() => { /* 次の操作で再開できる */ })
 }
 
-// ロック画面の表示。title は「小笠原諸島 — いま穏やか」、album は「みんなの潜航」など
+// ロック画面の表示。title は「小笠原諸島 — いま穏やか」、album は「潜航」か「海底」
 export function setNowPlaying(info: { title: string, album?: string }) {
   if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return
   // iPhone では、画像のアドレスを省略せずに書かないと読み込まれないことがある

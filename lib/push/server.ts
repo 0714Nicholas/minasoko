@@ -25,7 +25,7 @@ export type PushMessage = {
   tag: string
 }
 
-export type SlotWeather = { windSpeed: number, temp: number | null, word: string | null } | null
+export type SeaWeather = { windSpeed: number, temp: number | null, word: string | null } | null
 
 let admin: SupabaseClient | null = null
 
@@ -76,19 +76,15 @@ export async function deliver(subscription: StoredSubscription, message: PushMes
   }
 }
 
-export function clockIn(ms: number, timeZone: string): string {
-  return new Intl.DateTimeFormat('ja-JP', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms)
-}
-
 // その人のタイムゾーンでの日付（YYYY-MM-DD）
 export function dateIn(ms: number, timeZone: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms)
 }
 
 // 自分の /api/weather を通して取る（同じキャッシュを使い、OpenWeather への問い合わせを増やさない）
-/** その潜航で潜る点（沖の公海）の天気 */
-export async function fetchSlotWeather(origin: string, slotMs: number): Promise<SlotWeather> {
-  const { point } = seaForDive(slotMs)
+/** その時刻に月が選ぶ点（沖の公海）の天気 */
+export async function fetchSeaWeather(origin: string, atMs: number): Promise<SeaWeather> {
+  const { point } = seaForDive(atMs)
   try {
     const res = await fetch(new URL(`/api/weather?lat=${point.lat}&lon=${point.lon}`, origin), {
       signal: AbortSignal.timeout(5000),
@@ -113,27 +109,27 @@ export async function fetchSlotWeather(origin: string, slotMs: number): Promise<
 }
 
 // 例：「スヴァールバルから北へ 520 km の海は、いま吹雪。」（風や気温の数字は出さない）
-function seaText(slotMs: number, weather: SlotWeather): string {
-  const { port, point } = seaForDive(slotMs)
+function seaText(atMs: number, weather: SeaWeather): string {
+  const { port, point } = seaForDive(atMs)
   const place = seaPlace(port, point)
   if (weather?.word) return `${place}は、いま${weather.word}。`
-  return `次の海は ${place}。`
+  return `${place}。`
 }
 
-// 選んだ時刻に、その次に始まる潜航を知らせる（潜航の時刻は海が決めるので、選んだ時刻とは揃わない）
-export function reminderMessage(slotMs: number, timeZone: string, weather: SlotWeather): PushMessage {
+// 選んだ時刻に、いま月が選んでいる海を知らせる（潜航はいつでも水面から始まるので、始まる時刻は言わない）
+export function reminderMessage(atMs: number, weather: SeaWeather): PushMessage {
   return {
-    title: `次の潜航は ${clockIn(slotMs, timeZone)}`,
-    body: seaText(slotMs, weather),
+    title: 'いま、月が選んでいる海',
+    body: seaText(atMs, weather),
     url: '/?from=push',
     tag: 'minasoko-reminder',
   }
 }
 
-export function testMessage(slotMs: number, timeZone: string, weather: SlotWeather): PushMessage {
+export function testMessage(atMs: number, weather: SeaWeather): PushMessage {
   return {
     title: '通知を受け取れます',
-    body: `次の潜航は ${clockIn(slotMs, timeZone)}。${seaText(slotMs, weather)}`,
+    body: seaText(atMs, weather),
     url: '/?from=push',
     tag: 'minasoko-test',
   }

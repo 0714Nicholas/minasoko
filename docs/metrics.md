@@ -44,11 +44,16 @@ select count(*) filter (where active_days >= 2) as returning_divers,
 from days;
 ```
 
-## 定時潜航の時間帯ごとの人数（いつ人が集まるか）
+## 潜り始めた時間帯ごとの人数
+
+2026年12月23日に時刻表をやめたので、`slot_start` はそれ以降の行では空になる。潜り始めた時刻で数える。
+同じ日から、潜航は水面から始まる。それより前の行は途中の深さから始まっているので、`duration_ms` と `completed` は前後で比べられない。
+`mode` は、データベースの決まりに合わせて `scheduled` のまま。`duration_ms` は海底に着くまでで、海底に居た時間は入らない（前と同じ）。
+
 ```sql
-select to_char(slot_start at time zone 'Asia/Tokyo', 'HH24:MI') as slot,
+select to_char(started_at at time zone 'Asia/Tokyo', 'HH24') as hour,
        count(distinct seed) as divers
 from dive_logs
-where mode = 'scheduled' and slot_start > now() - interval '14 days'
+where started_at > now() - interval '14 days'
 group by 1 order by divers desc;
 ```

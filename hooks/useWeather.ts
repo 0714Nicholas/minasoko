@@ -20,9 +20,10 @@ export type WeatherState = {
 
 /**
  * その海の天気。point があれば、その点（沖の公海）の天気を取る。city は表示用の名前になる。
- * point がなければ、city の町の天気を取る（かつての座標から潜るとき）
+ * point がなければ、city の町の天気を取る（かつての座標から潜るとき）。
+ * asOf が変わると取り直す（海底に長く居るあいだに、天気を古いままにしない）
  */
-export function useWeather(city: string, point?: { lat: number; lon: number } | null) {
+export function useWeather(city: string, point?: { lat: number; lon: number } | null, asOf?: number) {
   const [data, setData] = useState<WeatherState | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -63,7 +64,7 @@ export function useWeather(city: string, point?: { lat: number; lon: number } | 
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [city, point?.lat, point?.lon])
+  }, [city, point?.lat, point?.lon, asOf])
 
   return { data, loading, error }
 }

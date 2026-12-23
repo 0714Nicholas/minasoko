@@ -3,8 +3,8 @@ import { OFFSHORE } from '@/lib/scene/offshoreData'
 import { moonEquatorial, RISE_ALTITUDE } from '@/lib/weather/moon'
 
 // 潜る海の決まり（docs/rules-draft.md「海の決め方」）：
-// 潜り始める時刻に、月の出がいちばん近い点を、24 の海の沖の公海の候補点から選ぶ。
-// 全員が同じ時計と同じ式で計算するので、同じ海になる。サーバーは要らない。
+// 開いた時刻に、月の出がいちばん近い点を、24 の海の沖の公海の候補点から選ぶ。
+// 時刻だけで決まる。使う人は選べない。サーバーは要らない。
 
 export type DiveSea = {
   port: FathomPort

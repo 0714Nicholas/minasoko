@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
-import { sinkingDepth } from '@/lib/schedule/diveSchedule'
+import { sinkingDepth } from '@/lib/schedule/sinking'
 import { lastPingAt, SOUND_SPEED } from '@/lib/scene/sonar'
 
 // 真下の海底までの距離を、音で測る帯（docs/rules-draft.md「海底（音で知る）」）。
