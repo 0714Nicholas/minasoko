@@ -132,6 +132,9 @@ function ringBowl(ctx: AudioContext, dest: AudioNode, at: number, f0: number, pa
   return lastStop
 }
 
+// 素の音で、海底でも残すピンクノイズの高さ
+const PLAIN_SEABED_HZ = 500
+
 export function useDeepSeaAudio(opts: {
   enabled: boolean,
   progress: number,
@@ -161,7 +164,16 @@ export function useDeepSeaAudio(opts: {
   sunAltitude?: number
   /** ソナー（みんなで潜るとき）。一定の間隔で音を出し、真下の海底からのこだまを本当の時間で返す */
   sonar?: SonarState | null
+  /**
+   * 素の音。ピンクノイズと、その海の風・雨・雪だけにする（アプリの潜航中は、いつもこれ）。
+   * 和音・低いうなり・ソナー・生き物・満ち引きの揺れ・水に入るときの鉢を止め、ピンクノイズは深くても消えないようにする。
+   * false は前の音。/listen/compare で聴き比べるために残している
+   */
+  plain?: boolean
 }) {
+  const plain = Boolean(opts.plain)
+  const plainRef = useRef(plain)
+  plainRef.current = plain
   const resting = Boolean(opts.resting)
   // 休憩中は、生き物の音や低音も集中ミックスと同じく控えめにする
   const focusMix = Boolean(opts.focusMix) || resting
@@ -601,7 +613,9 @@ export function useDeepSeaAudio(opts: {
     // 海面が荒れている（風が強い）ほど、浅いところの海鳴りも明るく大きくなる
     const surfaceRough = knobs.wind * (1 - progress)
     // 浮上の 1 分前から、海鳴りが少しずつ明るくなる（光の方へ戻っていく）
-    const targetFreq = 100 + (1 - progress) * 800 + surfaceRough * 500 + arcOutro * 700
+    // 素の音では、深くなると少しこもるだけにする（海底でも 500 Hz まで残す）
+    const seabedFreq = plain ? PLAIN_SEABED_HZ : 100
+    const targetFreq = seabedFreq + (1 - progress) * (900 - seabedFreq) + surfaceRough * 500 + arcOutro * 700
     // 休憩に入るときは、深いところの静けさから急に明るくならないよう、ゆっくり開く
     pinkNoiseFilterRef.current.frequency.setTargetAtTime(targetFreq, now, arcOutro > 0 || resting ? 4.0 : 1.0)
     pinkNoiseGainRef.current?.gain.setTargetAtTime(0.35 + surfaceRough * 0.2, now, resting ? 4.0 : 1.0)
@@ -609,14 +623,14 @@ export function useDeepSeaAudio(opts: {
     // 海鳴りの満ち引き。集中ミックスでは小さくして、変化の少ない音にする。
     // 休憩中は約 11 秒と約 16 秒の波を重ねる。呼吸の合図にはせず、ただ寄せて返すだけにする
     breathLfoRef.current?.frequency.setTargetAtTime(resting ? 0.09 : 0.14, now, 4.0)
-    breathGainRef.current?.gain.setTargetAtTime(resting ? 0.12 : focusMix ? 0.05 : 0.15, now, resting ? 4.0 : 2.0)
+    breathGainRef.current?.gain.setTargetAtTime(plain ? 0 : resting ? 0.12 : focusMix ? 0.05 : 0.15, now, resting ? 4.0 : 2.0)
     // 寄せては返す波は水面の音。海底で休むときは鳴らさない
-    swellGainRef.current?.gain.setTargetAtTime(resting && !onSeabed ? 0.09 : 0, now, 4.0)
+    swellGainRef.current?.gain.setTargetAtTime(resting && !onSeabed && !plain ? 0.09 : 0, now, 4.0)
 
     // 深くなっても低音は控えめ（ヘッドホンで長く聴いても疲れず、眠りに入るころに重くならないように）
-    const baseSub = Math.min(0.12, progress * 0.15)
+    const baseSub = plain ? 0 : Math.min(0.12, progress * 0.15)
     subDroneGainRef.current.gain.setTargetAtTime(baseSub, now, resting ? 2.0 : 0.12)
-  }, [progress, knobs.wind, focusMix, resting, onSeabed, arcOutro, graphId])
+  }, [progress, knobs.wind, focusMix, resting, onSeabed, arcOutro, graphId, plain])
 
   // --- Descent ---
   useEffect(() => {
@@ -658,7 +672,7 @@ export function useDeepSeaAudio(opts: {
       const day = clamp01((sunAltitudeRef.current + 4) / 16)
       const brightness = 650 + cold * 700 + (1 - overcast) * 500 + day * 450
       harmony.filter.frequency.setTargetAtTime(brightness * (1 - depth * 0.35), now, 4.0)
-      harmony.bus.gain.setTargetAtTime((focusMix ? 0.016 : 0.024) * (0.85 + day * 0.15), now, 3.0)
+      harmony.bus.gain.setTargetAtTime(plain ? 0 : (focusMix ? 0.016 : 0.024) * (0.85 + day * 0.15), now, plain ? 0.5 : 3.0)
       for (const v of harmony.voices) v.sway.gain.setTargetAtTime(0.12 + wind * 0.22, now, 3.0)
     }
 
@@ -667,7 +681,7 @@ export function useDeepSeaAudio(opts: {
     for (const { panner, x, z } of surfacePannersRef.current) {
       placeAt(panner, { x, y: surfaceY, z }, now, arcOutro > 0 ? 4.0 : 2.0)
     }
-  }, [running, knobs, progress, opts.sunAltitude, focusMix, arcIntro, arcOutro, graphId])
+  }, [running, knobs, progress, opts.sunAltitude, focusMix, arcIntro, arcOutro, graphId, plain])
 
   // --- 海の和音の流れ：90〜150 秒ごとに次の和音へ。前の和音は消え、新しい和音が立ち上がる（音程は滑らせない） ---
   const seaName = opts.seaName || 'sea'
@@ -766,7 +780,7 @@ export function useDeepSeaAudio(opts: {
     const tick = () => {
       const ctx = ctxRef.current
       const sonar = sonarRef.current
-      if (!ctx || !sonar || !masterGainRef.current || !reverbRef.current) return
+      if (!ctx || !sonar || plainRef.current || !masterGainRef.current || !reverbRef.current) return
       const now = Date.now()
       const next = lastPingAt(now, sonar.epochMs, sonar.intervalMs) + sonar.intervalMs
       // 少し先の音を、音の時計の上で正確な時刻に置いておく
@@ -987,7 +1001,7 @@ export function useDeepSeaAudio(opts: {
       const level = isFocus ? 0.45 : 1
       const chance = isFocus ? 1 : (isDeep ? 0.4 : 0.7)
 
-      if (quiet || !creaturesRef.current || Math.random() >= chance) {
+      if (quiet || plainRef.current || !creaturesRef.current || Math.random() >= chance) {
         timeoutId = window.setTimeout(scheduleEcosystem, nextDelay())
         return
       }
@@ -1124,6 +1138,7 @@ export function useDeepSeaAudio(opts: {
     const root = tonicHzRef.current
 
     waterSwash(ctx, master, now, { from: 2200, to: 220, peak: 0.08, rise: 0.06, length: 1.4 })
+    if (plainRef.current) return
 
     // 水の中で聞く音なので、高いところを落としてこもらせる
     const bowlOut = ctx.createGain()
