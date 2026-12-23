@@ -25,6 +25,13 @@ export default function manifest(): MetadataRoute.Manifest {
         sizes: '512x512',
         type: 'image/png',
       },
+      {
+        // Android が丸などの形に切り抜くとき用。月は切り抜かれない範囲（中央の 8 割の円）に収めてある
+        src: '/icon-512x512.png',
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'maskable',
+      },
     ],
   }
 }

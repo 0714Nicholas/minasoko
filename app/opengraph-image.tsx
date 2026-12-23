@@ -11,6 +11,8 @@ export const contentType = 'image/png'
 
 export default async function OpengraphImage() {
   const mincho = await readFile(join(process.cwd(), 'public/fonts/ShipporiMincho-Regular.ttf'))
+  // アイコンと同じ月（scripts/make-icon.py）
+  const moon = `data:image/png;base64,${(await readFile(join(process.cwd(), 'app/og-moon.png'))).toString('base64')}`
 
   return new ImageResponse(
     (
@@ -29,17 +31,8 @@ export default async function OpengraphImage() {
             'radial-gradient(circle at 26% 50%, rgba(27, 73, 102, 0.55) 0%, rgba(7, 16, 24, 0.9) 38%, #02050a 70%)',
         }}
       >
-        <div
-          style={{
-            width: 340,
-            height: 340,
-            flexShrink: 0,
-            borderRadius: 9999,
-            backgroundImage:
-              'radial-gradient(circle at 34% 28%, rgba(220, 244, 255, 0.95) 0%, rgba(255, 255, 255, 0.55) 9%, rgba(36, 104, 156, 0.75) 32%, rgba(8, 30, 52, 0.95) 64%, #02050a 100%)',
-            boxShadow: '0 0 140px rgba(255, 255, 255, 0.28)',
-          }}
-        />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={moon} width={360} height={360} alt="" style={{ flexShrink: 0 }} />
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           <div style={{ fontSize: 26, letterSpacing: '0.6em', color: 'rgba(255, 255, 255, 0.6)' }}>
             M I N A S O K O
