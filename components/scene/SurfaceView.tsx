@@ -5,7 +5,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { computeSky, SKY_COLUMNS, SKY_ROWS } from '@/lib/scene/sky'
 import type { DeepSeaCanvasProps } from './DeepSeaCanvas'
-import { LOOK_DOWN, underwaterPitch } from '@/lib/scene/gaze'
+import { RISE_LOOK_UP, LOOK_DOWN, underwaterPitch } from '@/lib/scene/gaze'
 
 // 入口の画面：いま潜っている回の海の、海面に立った眺め（docs/rules-draft.md「入口の画面」）。
 // - 見ている向きは、月の方角（潜る海は月の出で決まるので、潜航の始まりには月が水平線のそばにある）
@@ -446,8 +446,11 @@ export function SurfaceView({
       const s = t - m.start
       under = 0
       eye = 0.15 + 0.85 * sm(s, riseSeconds, riseSeconds + EMERGE_SECONDS)
-      // 浮かびながら顔を上げ、水面を抜けるときには水平線を見ている
-      look = m.pitch * (1 - sm(s, 0, riseSeconds * 0.85))
+      // 暗いうちに顔を上げ、水面を見上げながら昇る（WaterPassage）。抜けるときに、水平線へ戻す
+      const up = m.pitch + (-RISE_LOOK_UP - m.pitch) * sm(s, 0.2, riseSeconds * 0.42)
+      const atBreach = -14 * Math.PI / 180
+      look = up + (atBreach - up) * sm(s, riseSeconds - 1.1, riseSeconds + 0.3)
+      look *= 1 - sm(s, riseSeconds + 0.2, riseSeconds + EMERGE_SECONDS)
       if (s >= riseSeconds + EMERGE_SECONDS) moment.current = null
     }
     // 潜る瞬間と浮上する瞬間のほかは、ゆっくり向きを変える（着地の進み具合は 1 秒ごとに届くため）
@@ -455,6 +458,21 @@ export function SurfaceView({
     if (gaze) gaze.current.pitch = pitch.current
     // 海面の眺めの真ん中は、水平線より少し上（水平線を画面の真ん中より少し下に置く）。そこから下へ傾ける
     u.uLook.value = Math.atan(-HORIZON_NDC * tanHalf) - pitch.current
+    if (gaze) {
+      const sunUp = sunAltitude > -1
+      const strength = sunUp ? sm(sunAltitude, -1, 8) * (1 - clouds / 100 * 0.9) : moonIllumination * sm(moonAltitude, -1, 8) * 0.4 * (1 - clouds / 100 * 0.9)
+      const v = sunUp ? viewVector(sunAltitude, sunAzimuth, viewAzimuth) : viewVector(moonAltitude, moonAzimuth, viewAzimuth)
+      const disc = sunUp ? sky.sunDisc : sky.moonDisc
+      const mid = (Math.round(SKY_ROWS * 0.6) * SKY_COLUMNS + 2) * 4
+      gaze.current.sky = {
+        texture,
+        halfWidth: (halfWidthDeg * Math.PI) / 180,
+        lightDir: [v.x, v.y, v.z],
+        lightColour: [disc[0] * strength, disc[1] * strength, disc[2] * strength],
+        rays: sunUp ? 1 : 0.35,
+        foam: [0, 1, 2].map((k) => Math.min(1, 0.03 + (sky.texture[mid + k] / 255) * 1.1)) as [number, number, number],
+      }
+    }
     if (gaze) gaze.current.seaBody = [u.uSeaBody.value.r, u.uSeaBody.value.g, u.uSeaBody.value.b]
     // 水の中に居るあいだは、水に入った色のまま
     if (!atSurface && moment.current == null) { under = 1; eye = 0.15 }

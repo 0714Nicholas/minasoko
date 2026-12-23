@@ -4,7 +4,8 @@ import { Suspense, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { GazeRef } from '@/lib/scene/gaze'
-import { SurfaceView } from './SurfaceView'
+import { DIVE_MOMENT_SECONDS, ENTRY_AT, SurfaceView } from './SurfaceView'
+import { WaterPassage } from './WaterPassage'
 import type { SeaColour } from '@/lib/scene/seaColour'
 import { MarineSnow } from './MarineSnow'
 import { SeabedFloor } from './SeabedFloor'
@@ -147,6 +148,21 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
         <Suspense fallback={null}>
           {/* 下を向いて見える水の色。水面にいるあいだは、海面の眺めに隠れる */}
           <WaterBackground gaze={gaze} light={props.light} surfaceLevel={props.surfaceLightLevel ?? 0} />
+          {/* 水に入るときの泡と光、浮上しながら見上げる水面 */}
+          <WaterPassage
+            gaze={gaze}
+            divePulse={props.divePulse}
+            entrySeconds={DIVE_MOMENT_SECONDS * ENTRY_AT}
+            diving={!props.atSurface && (props.sinkSpeed ?? 0) > 0}
+            surfacePulse={props.surfacePulse}
+            riseSeconds={props.riseSeconds}
+            rising={!props.atSurface && (props.riseSpeed ?? 0) > 0}
+            depthM={props.depthM ?? null}
+            light={props.light}
+            surfaceLevel={props.surfaceLightLevel ?? 0}
+            windSpeed={props.windSpeed}
+            clouds={props.clouds}
+          />
           <Gaze gaze={gaze}>
           <SurfaceLight
             progress={props.progress || 0}
@@ -166,8 +182,6 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
 
 
           <MarineSnow
-            variant="near"
-            progress={props.progress || 0}
             windSpeed={props.windSpeed || 0}
             resonancePulse={props.resonancePulse}
             lightLevel={lightLevel}
@@ -177,21 +191,7 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             depthM={props.depthM ?? null}
             sinkSpeed={props.sinkSpeed ?? 0}
             riseSpeed={props.riseSpeed ?? 0}
-            windDeg={props.windDeg ?? 0}
-            viewAzimuth={props.moonAzimuth ?? 90}
-          />
-          <MarineSnow
-            variant="far"
-            progress={props.progress || 0}
-            windSpeed={props.windSpeed || 0}
-            resonancePulse={props.resonancePulse}
-            lightLevel={lightLevel}
-            lightColor={lightColor}
-            lightLux={props.light?.lux ?? null}
-            chlorophyll={props.seaColour?.chlorophyll}
-            depthM={props.depthM ?? null}
-            sinkSpeed={props.sinkSpeed ?? 0}
-            riseSpeed={props.riseSpeed ?? 0}
+            landing={props.landing ?? 0}
             windDeg={props.windDeg ?? 0}
             viewAzimuth={props.moonAzimuth ?? 90}
           />
@@ -204,6 +204,7 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             sinkSpeed={props.sinkSpeed ?? 0}
             riseSpeed={props.riseSpeed ?? 0}
             slope={seabedSlope(props.seaName, props.seabed?.pointIndex)}
+            place={`${props.seaName ?? ''}|${props.seabed?.pointIndex ?? 0}`}
             viewAzimuth={props.moonAzimuth ?? 90}
             light={props.light}
             chlorophyll={props.seaColour?.chlorophyll}

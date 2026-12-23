@@ -407,8 +407,15 @@ export function FathomApp() {
   // 水面を抜けたら、入口の画面を戻す（ことばは、目の高さが戻ってから）
   const { surfacedAt } = dive
   const { reset: resetDescent } = descentCtl
+  const wasSurfaced = useRef(false)
   useEffect(() => {
-    if (surfacedAt == null) return
+    if (surfacedAt == null) {
+      // 目の高さが戻る前に海が選び直された（浮上してすぐ画面を消して、30 分以上たったとき）。ことばを戻しておく
+      if (wasSurfaced.current) setBeaconLeaving(false)
+      wasSurfaced.current = false
+      return
+    }
+    wasSurfaced.current = true
     resetDescent()
     setBeaconLeaving(true)
     setBeaconMounted(true)
@@ -456,11 +463,6 @@ export function FathomApp() {
       emitSeaEvent({ type: 'entry', count: 60 })
     }, DIVE_MOMENT_SECONDS * 1000 * ENTRY_AT)
   }, [triggerSubmerge])
-
-  // 海底に着いた瞬間
-  useEffect(() => {
-    if (onSeabed) triggerResonance(0.8)
-  }, [onSeabed, triggerResonance])
 
   const currentPortName = sea.port.name
   const currentPortLabel = sea.port.label
