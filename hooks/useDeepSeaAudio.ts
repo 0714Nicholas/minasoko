@@ -1117,27 +1117,56 @@ export function useDeepSeaAudio(opts: {
     window.setTimeout(() => { bowlOut.disconnect(); send.disconnect() }, (end - now + 1) * 1000)
   }, [])
 
-  // 「まず10分」の合図：潜ったまま、遠くで鉢がひとつだけ鳴る。驚かせず、聞き流してもいい大きさにする
-  const triggerGentleCue = useCallback(() => {
+  // 決めた時刻に、鉢の音を一度だけ鳴らす。
+  // スマホの画面を消すと JavaScript は止まることがあるが、音の時計は進むので、決めた時点で先の時刻に置いておく
+  const cueAtRef = useRef<number | null>(null)
+  const cueRef = useRef<{ ctx: AudioContext, at: number, stop: () => void } | null>(null)
+  const placeCue = useCallback(() => {
+    const placed = cueRef.current
     const ctx = ctxRef.current
+    // 鳴り始めたら終わり（あとは自然に消える）
+    if (placed && placed.ctx === ctx && ctx.currentTime >= placed.at) {
+      cueRef.current = null
+      cueAtRef.current = null
+      return
+    }
+    const target = cueAtRef.current
+    const at = ctx && target != null ? ctx.currentTime + Math.max(0.1, (target - Date.now()) / 1000) : null
+    // 電話などで音の時計が止まっていたぶんだけ、ずれる。ずれたら置き直す
+    if (placed && at != null && placed.ctx === ctx && Math.abs(placed.at - at) < 0.5) return
+    placed?.stop()
+    cueRef.current = null
     const master = masterGainRef.current
     const reverb = reverbRef.current
-    if (!ctx || !master || !reverb) return
-    const now = ctx.currentTime
+    if (!ctx || at == null || ctx.state !== 'running' || !master || !reverb) return
     const out = ctx.createGain()
     if (spatialActiveRef.current) out.connect(createSpacePanner(ctx, { x: 0, y: 1, z: -2.5 })).connect(master)
     else out.connect(master)
     const send = ctx.createGain()
     send.gain.value = 0.6
     out.connect(send).connect(reverb)
-    // 低すぎるとスマホのスピーカーでは聞こえないので、主音の 3 倍の高さにする
-    const end = ringBowl(ctx, out, now + 0.1, tonicHzRef.current * 3, [
-      [1, 0.05, 8.0],
-      [2.76, 0.022, 4.5],
-      [5.4, 0.005, 2.2],
+    // 低すぎるとスマホのスピーカーでは聞こえないので、主音の 3 倍の高さにする。
+    // 大きさは、ピンクノイズに埋もれず、驚かない程度（海の音の山と同じくらい）
+    ringBowl(ctx, out, at, tonicHzRef.current * 3, [
+      [1, 0.13, 9.0],
+      [2.76, 0.05, 5.0],
+      [5.4, 0.01, 2.2],
     ])
-    window.setTimeout(() => { out.disconnect(); send.disconnect() }, (end - now + 1) * 1000)
+    cueRef.current = { ctx, at, stop: () => { out.disconnect(); send.disconnect() } }
   }, [])
+  const scheduleCue = useCallback((atMs: number | null) => {
+    // まだ鳴っていない予約は取り消す（鳴り始めた音は、そのまま消えるのを待つ）
+    const placed = cueRef.current
+    if (placed && placed.ctx.currentTime < placed.at) placed.stop()
+    cueRef.current = null
+    cueAtRef.current = atMs
+    placeCue()
+  }, [placeCue])
+  useEffect(() => {
+    if (!running) return
+    const id = window.setInterval(placeCue, 1000)
+    return () => window.clearInterval(id)
+  }, [placeCue, running])
 
   // 潜る合図：水に入る「とぷん」。明るい水の音が頭の上で閉じ、こもった低い鉢の音が下へ沈んでいく
   const triggerSubmerge = useCallback(() => {
@@ -1242,7 +1271,7 @@ export function useDeepSeaAudio(opts: {
     applySpatial,
     triggerSurfacing,
     triggerSubmerge,
-    triggerGentleCue,
+    scheduleCue,
     triggerSpatialResonance,
   }
 }

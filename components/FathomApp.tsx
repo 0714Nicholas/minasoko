@@ -81,9 +81,23 @@ const hudStyles = `
   .surface-control .surface-button { padding: 14px 44px; text-transform: none; color: rgba(255, 255, 255, 0.55); text-shadow: none; }
   .surface-control .surface-button:focus-visible { color: rgba(255, 255, 255, 0.88); }
   @media (hover: hover) { .surface-control .surface-button:hover { color: rgba(255, 255, 255, 0.88); } }
-  .surface-control:not(.is-shown):not(:has(:focus-visible)) .surface-button { pointer-events: none; }
   .surface-control .descend-word { font-size: 20px; letter-spacing: 0.4em; margin-right: -0.4em; }
-  .surface-control .surface-resume { position: absolute; bottom: 100%; font-size: 13px; text-transform: none; letter-spacing: 0.1em; padding: 12px 16px; }
+  .surface-control .surface-resume { font-size: 13px; text-transform: none; letter-spacing: 0.1em; padding: 12px 16px; }
+  /* 「浮上する」の上：潜り始めてからの時間。下：時間を決めたい人のための小さな入口 */
+  .surface-above { position: absolute; bottom: 100%; display: flex; flex-direction: column; align-items: center; }
+  .surface-time { margin: 0 0 6px; font-size: 14px; letter-spacing: 0.12em; color: rgba(255, 255, 255, 0.62); font-variant-numeric: tabular-nums; }
+  .surface-cue, .surface-cue-choices { font-size: 13px; letter-spacing: 0.1em; color: rgba(255, 255, 255, 0.62); text-align: center; }
+  .surface-cue { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; }
+  .surface-cue-choices p { margin: 8px 0 4px; }
+  .surface-cue-choices div { display: flex; justify-content: center; }
+  .surface-cue button, .surface-cue-choices button {
+    min-height: 44px; min-width: 44px; padding: 8px 14px; border: none; background: none; cursor: pointer;
+    font: inherit; letter-spacing: inherit; color: inherit; outline: none;
+  }
+  .surface-cue-choices button { padding: 8px 18px; font-size: 17px; color: rgba(255, 255, 255, 0.62); }
+  .surface-cue button:focus-visible, .surface-cue-choices button:focus-visible { color: rgba(255, 255, 255, 0.88); text-decoration: underline; text-underline-offset: 6px; }
+  @media (hover: hover) { .surface-cue button:hover, .surface-cue-choices button:hover { color: rgba(255, 255, 255, 0.88); } }
+  .surface-control:not(.is-shown):not(:has(:focus-visible)) button { pointer-events: none; }
   body.is-still, body.is-still * { cursor: none !important; }
 
   /* 入口の画面は「説明文 → 操作 → 下の余白」の順に縦へ並べる。
@@ -389,6 +403,18 @@ export function FathomApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // 時間を決めたいときだけ：決めた時刻に、音で一度だけ知らせる。知らせるだけで、勝手には浮上しない
+  const [cue, setCue] = useState<{ at: number, minutes: number } | null>(null)
+  const [cueDone, setCueDone] = useState<number | null>(null)
+  const { scheduleCue } = audio
+  const setDiveCue = useCallback((minutes: number | null) => {
+    const next = minutes == null ? null : { at: Date.now() + minutes * 60_000, minutes }
+    setCue(next)
+    setCueDone(null)
+    scheduleCue(next?.at ?? null)
+  }, [scheduleCue])
+  const cueIsDue = cue != null && !rising && Date.now() >= cue.at
+
   // 浮上する。数秒かけて明るくなり、潜ったのと同じ海の水面に出る。
   // 水面を抜けると、その海の音がゆっくり引き、入口のことばが戻る
   const [surfacePulse, setSurfacePulse] = useState(0)
@@ -401,6 +427,7 @@ export function FathomApp() {
   useEffect(() => clearRiseTimers, [clearRiseTimers])
   const leaveDive = () => {
     if (rising || !hasDescended) return
+    scheduleCue(null)
     const ms = dive.rise()
     setRiseSeconds(ms / 1000)
     setSurfacePulse((p) => p + 1)
@@ -422,6 +449,8 @@ export function FathomApp() {
       return
     }
     wasSurfaced.current = true
+    setCue(null)
+    setCueDone(null)
     resetDescent()
     setBeaconLeaving(true)
     setBeaconMounted(true)
@@ -503,6 +532,14 @@ export function FathomApp() {
     // 着いたときに 1 回だけ。海は、潜っているあいだ替わらない
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onSeabed])
+
+  // 決めた時間が来た。音は音の側で先に予約してあるので、ここでは文字と（裏にあるときの）通知だけ
+  useEffect(() => {
+    if (!cueIsDue || !cue) return
+    setCueDone(cue.minutes)
+    setCue(null)
+    void notify(`${cue.minutes}分たちました`, nowPlayingPlace)
+  }, [cue, cueIsDue, notify, nowPlayingPlace])
 
   // タブの名前に、いまの様子を出す（深さの数字も、残り時間も出さない）
   const defaultTitleRef = useRef<string | null>(null)
@@ -630,6 +667,10 @@ export function FathomApp() {
             topPx={beaconTop}
             leaving={rising}
             audioRunning={audio.running}
+            startedAt={startedAt}
+            cueAt={cue?.at ?? null}
+            cueDone={cueDone}
+            onSetCue={setDiveCue}
             onSurface={leaveDive}
             onResumeAudio={() => { beginDescent(); void audio.resume(); triggerResonance(0.18) }}
           />
