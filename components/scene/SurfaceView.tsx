@@ -6,11 +6,13 @@ import * as THREE from 'three'
 import { computeSky, SKY_COLUMNS, SKY_ROWS } from '@/lib/scene/sky'
 import type { DeepSeaCanvasProps } from './DeepSeaCanvas'
 import { RISE_LOOK_UP, LOOK_DOWN, underwaterPitch } from '@/lib/scene/gaze'
+import { createOceanField } from '@/lib/scene/oceanField'
+import { heightHere, seaFromWind, WAVE_SETS } from '@/lib/scene/oceanWaves'
 
 // 入口の画面：いま潜っている回の海の、海面に立った眺め（docs/rules-draft.md「入口の画面」）。
 // - 見ている向きは、月の方角（潜る海は月の出で決まるので、潜航の始まりには月が水平線のそばにある）
 // - 空の色は物理で出す（lib/scene/sky.ts）。太陽と月は、本当の高さ・方角・大きさ（直径およそ 0.5°）
-// - 風 → 波と白波、雲 → 空、雨・雪 → 降るもの、視程 → 霧。取得した天気にないもの（雷など）は描かない
+// - 風 → 波の高さと間隔、白波（lib/scene/oceanWaves.ts）、雲 → 空、雨・雪 → 降るもの、視程 → 霧。取得した天気にないもの（雷など）は描かない
 // - 海そのものの色は、その海で人工衛星が測った、海から出てくる光の割合（Rrs）× 降りそそぐ光（lib/scene/sky.ts）
 // - 暗いと、人の目には色が見えない（色の見え方 uColour）
 // 潜ると、水面を抜けて水の中へ入り、そのあとは消える（水の中の景色は、正直な光の決まりで見える）
@@ -44,6 +46,10 @@ const vertexShader = `
 
 const fragmentShader = `
   precision highp float;
+  const float LONG_TILE = ${WAVE_SETS[0].tile.toFixed(1)};
+  const float MIDDLE_TILE = ${WAVE_SETS[1].tile.toFixed(1)};
+  const float SHORT_TILE = ${WAVE_SETS[2].tile.toFixed(1)};
+  const float FAR = 5000.0;
   uniform float uTime;
   uniform float uWind;
   uniform float uRain;
@@ -73,7 +79,16 @@ const fragmentShader = `
   uniform sampler2D uMoonMap; // 月の表側の明るさ（NASA の地図から作ったもの）
   uniform float uMoonMapOn;
   uniform float uUnder;   // 水に入った割合
-  uniform float uEye;     // 目の高さ（水面に立っているときを 1 とした割合）。水に入る前に、海面が近づく
+  uniform float uEye;     // 目の高さ（m、波のないときの海面から）
+  uniform float uTop;     // いちばん高い波の高さ（m）
+  uniform float uSteep;   // いちばん急な波の傾き
+  uniform vec3 uSlopeVar; // 波の組ごとの、傾きの分散（長い波、中くらい、短い波）
+  uniform vec2 uChop;     // 中くらいの波と短い波の傾きを、実測の傾きに近づける倍率
+  uniform float uRipple;  // 絵に入らない、さざ波の傾きの分散
+  uniform vec2 uCrestAt;  // 長い波の高さの標準偏差（m）と、白波の多さ 0..1
+  uniform sampler2D uLong;
+  uniform sampler2D uMiddle;
+  uniform sampler2D uShort;
   uniform float uOpacity;
   uniform vec2 uWindDir;
   uniform float uLook;    // 水平線より上へ向いている角度（ラジアン、下を向くと負）
@@ -96,14 +111,34 @@ const fragmentShader = `
     return v;
   }
 
-  // 波の高さ。風が強いほど峰がとがる
-  float waves(vec2 p) {
-    float t = uTime * (0.22 + uWind * 0.35);
-    vec2 dir = length(uWindDir) > 0.01 ? normalize(uWindDir) : vec2(0.0, 1.0);
-    float swell = sin(dot(p, dir) * 0.9 - t * 1.3 + noise(p * 0.35) * 3.0) * 0.5 + 0.5;
-    float chop = 1.0 - abs(noise(p * vec2(1.1, 2.0) - dir * t * 1.2) * 2.0 - 1.0);
-    float fine = 1.0 - abs(noise(p * vec2(2.7, 4.6) - dir * t * 1.6) * 2.0 - 1.0);
-    return swell * 0.45 + pow(chop, 1.0 + uWind) * 0.38 + fine * 0.17;
+  // 風の進む向きを x とした、海の上の位置
+  vec2 toWind(vec2 p) { return vec2(dot(p, uWindDir), dot(p, vec2(-uWindDir.y, uWindDir.x))); }
+  vec2 fromWind(vec2 g) { return g.x * uWindDir + g.y * vec2(-uWindDir.y, uWindDir.x); }
+
+  // 海面の高さ（m）。width（m）より細かい波は、ならして見る
+  float surface(vec2 q, float width) {
+    float l = log2(max(width, 0.001) * 256.0);
+    return textureLod(uLong, q / LONG_TILE, l - log2(LONG_TILE)).r + textureLod(uMiddle, q / MIDDLE_TILE, l - log2(MIDDLE_TILE)).r;
+  }
+
+  // 目から出た光線が、海面に当たるまでの距離（m）。当たらなければ -1
+  float reach(vec3 eye, vec3 d) {
+    float t = 0.0;
+    if (eye.y > uTop) {
+      if (d.y >= 0.0) return -1.0;
+      t = (uTop - eye.y) / d.y;
+    }
+    float before = 0.0, gapBefore = 1.0;
+    for (int i = 0; i < 32; i++) {
+      if (t > FAR) break;
+      vec3 p = eye + d * t;
+      if (d.y > 0.0 && p.y > uTop) return -1.0;
+      float gap = p.y - surface(toWind(p.xz), 0.04 * t);
+      if (gap < 0.0) return max(0.05, i == 0 ? t : mix(before, t, gapBefore / max(gapBefore - gap, 1e-4)));
+      before = t; gapBefore = gap;
+      t += max(gap / (uSteep + max(-d.y, 0.0)), 0.13 * t);
+    }
+    return d.y < 0.0 ? min(-eye.y / d.y, 60000.0) : -1.0;
   }
 
   // 物理で出した空の色（列は左右、行は高さ）。厚い雲の下では色が抜ける
@@ -117,21 +152,106 @@ const fragmentShader = `
     return mix(c, vec3(lum) * 0.85, smoothstep(0.45, 1.0, uClouds) * 0.78);
   }
 
+  vec3 lin(vec3 c) { return pow(max(c, 0.0), vec3(2.2)); }
+
+  // 海面に映る空。d は光が来る向き。厚い雲があれば、雲の明るさに寄る
+  vec3 mirrored(vec3 d, float blur) {
+    float e = abs(asin(clamp(d.y, -1.0, 1.0))) + blur;
+    float x = d.z > 0.05 ? d.x / d.z : sign(d.x) * 20.0;
+    vec3 sky = skyAt(x, tan(min(e, 1.5)));
+    return mix(sky, skyAt(x, 0.7), uClouds * 0.45);
+  }
+
+  // 太陽や月の光が、波にきらきらと映る量。spread は、細かい波の傾きの分散
+  float glitter(vec3 light, vec3 view, vec2 slope, float spread) {
+    vec3 h = normalize(light + view);
+    vec2 need = -h.xz / max(h.y, 0.05) - slope;
+    return exp(-dot(need, need) / (2.0 * spread)) / (6.2831853 * spread) * 0.02;
+  }
+
+  // 海の色。d は見ている向き、t は海面までの距離（m）
+  vec3 sea(vec3 eye, vec3 d, float t, vec3 haze) {
+    vec2 at = (eye + d * t).xz;
+    vec2 q = toWind(at);
+    // 1 画素が海の上でおおう幅。遠いほど、浅い角度ほど広い。それより細かい波は、ざらつきとして扱う
+    float across = max(t * uPixel, 0.002);
+    float width = across / sqrt(clamp(-d.y + 0.03, 0.03, 1.0));
+    float l = log2(width * 256.0);
+    vec4 a = textureLod(uLong, q / LONG_TILE, l - log2(LONG_TILE));
+    vec4 b = textureLod(uMiddle, q / MIDDLE_TILE, l - log2(MIDDLE_TILE));
+    vec4 c = textureLod(uShort, q / SHORT_TILE, l - log2(SHORT_TILE));
+    vec2 slope = fromWind(a.gb + b.gb * uChop.x + c.gb * uChop.y);
+    vec3 seen = 1.0 - vec3(smoothstep(4.0, 9.0, log2(width)), smoothstep(1.0, 5.3, log2(width)), smoothstep(-2.5, 2.3, log2(width)));
+    float spread = dot(uSlopeVar, 1.0 - seen) + uRipple;
+    // すぐ目の前では、さざ波も見える
+    float near = 1.0 - smoothstep(2.0, 14.0, t);
+    if (near > 0.0) {
+      vec2 r = at * 5.0 + uWindDir * -uTime * 0.7;
+      float n0 = fbm(r);
+      slope += (vec2(fbm(r + vec2(0.12, 0.0)), fbm(r + vec2(0.0, 0.12))) - n0) / 0.12 * sqrt(uRipple) * 0.55 * near;
+    }
+    vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+    vec3 view = -d;
+    float facing = max(dot(n, view), 0.02);
+    float rough = sqrt(spread * 0.5);   // 1 方向あたりの、傾きのばらつき
+    float fres = 0.02 + 0.98 * pow(1.0 - facing, 5.0 * exp(-2.69 * rough)) / (1.0 + 22.7 * pow(rough, 1.5));
+    vec3 refl = mirrored(reflect(d, n), rough * 0.9 * (1.0 - facing));
+    vec3 body = uSeaBody;
+    // 波の山では、向こう側から来た光が透けて、海の色が明るく見える
+    float crest = smoothstep(0.3, 2.2, (a.r + b.r) / max(uTop * 0.33, 0.05));
+    // 空の色も海の色も、目の見え方に直したあとの色なので、そのまま混ぜる
+    vec3 col = lin(mix(body * (0.82 + 0.40 * crest), refl, clamp(fres, 0.0, 1.0)));
+
+    // 海面に伸びる太陽と月の光の道（雲があれば弱い）
+    float clear = 1.0 - uClouds * 0.85;
+    col += lin(uSunCol) * glitter(normalize(vec3(uSunP, 1.0)), view, slope, spread) * fres * uSunOn * smoothstep(-0.02, 0.05, uSunP.y) * clear * 9.0;
+    col += lin(uMoonCol) * glitter(normalize(vec3(uMoonP, 1.0)), view, slope, spread) * fres * uMoonOn * smoothstep(-0.02, 0.05, uMoonP.y) * uMoonIllum * clear * (1.0 - uDay) * 3.0;
+
+    // 白波：高い波の山で砕け、泡はしばらく残って薄れる。風の向きに、すじになってのびる
+    float foam = b.a * smoothstep(-1.3, 1.0, a.r / max(uCrestAt.x, 0.02));
+    // 強い風では、うすい泡の細いすじが、風の向きに途切れながら並び、ゆっくり流される
+    float fine = 1.0 - smoothstep(0.3, 3.0, width);
+    float streaky = smoothstep(0.50, 1.0, uCrestAt.y) * fine * smoothstep(5.0, 16.0, t);
+    vec2 drift = vec2(q.x - uTime * 0.4, q.y);
+    if (streaky > 0.0) streaky *= smoothstep(0.45, 0.75, noise(drift * vec2(0.03, 0.09) + 31.0));
+    if (foam > 0.02 || streaky > 0.01) {
+      vec2 bend = q + (vec2(noise(q * 0.7), noise(q * 0.7 + 19.0)) - 0.5) * 1.6;
+      float lace = noise(bend * vec2(0.45, 1.3)) * 0.35 + (1.0 - abs(noise(bend * vec2(1.3, 3.1) + 7.0) * 2.0 - 1.0)) * 0.28 + noise(bend * vec2(4.0, 7.0) + 3.0) * 0.22 + noise(bend * vec2(15.0, 21.0) + 5.0) * 0.15;
+      // 近くでは、泡の細かい粒と穴が見える
+      if (width < 0.10) lace += ((noise(q * 34.0) - 0.5) * 0.22 + (noise(q * 83.0) - 0.5) * 0.16) * (1.0 - smoothstep(0.02, 0.10, width));
+      foam = mix(foam * 0.6, smoothstep(0.80, 1.34, foam * 0.58 + lace * 1.15) * smoothstep(0.02, 0.30, foam), fine);
+      if (streaky > 0.01) {
+        drift.y += (noise(q * 0.12) - 0.5) * 3.0;
+        foam += streaky * smoothstep(0.60, 0.92, noise(drift * vec2(0.22, 2.6)) * 0.6 + noise(drift * vec2(0.7, 6.5) + 11.0) * 0.4) * 0.38 * (0.25 + 0.75 * lace);
+      }
+      vec3 white = lin(skyAt(d.x / max(d.z, 0.05), 0.5)) * (0.75 + 0.75 * lace) + 0.004;
+      col = mix(col, white, clamp(foam, 0.0, 1.0) * 0.85);
+    }
+    // 遠くの海は、あいだの空気に溶ける
+    float air = 1.0 - exp(-t / (9000.0 / (1.0 + uWind * 1.5 + uRain * 5.0 + uSnow * 8.0)));
+    col = mix(col, lin(haze), air * 0.9);
+    return pow(max(col, 0.0), vec3(1.0 / 2.2));
+  }
+
   void main() {
     // 画面の点を、見ている向きで傾けて、水平な向きを基準にした位置（gnomonic）にする
     vec2 c = vec2(vNdc.x * uAspect, vNdc.y) * uTanHalf;
     float cl = cos(uLook), sl = sin(uLook);
     float fwd = max(cl - c.y * sl, 0.02);
     vec2 p = vec2(c.x, c.y * cl + sl) / fwd;
-    float horizon = sin(uTime * 0.27) * (0.002 + uWind * 0.006);
     float flakes = 0.0; // 手前を降る雨と雪が、太陽と月をさえぎる割合
-    float y = p.y - horizon;
+    vec3 dir = normalize(vec3(c.x, c.y * cl + sl, cl - c.y * sl));
+    vec3 eye = vec3(0.0, uEye, 0.0);
+    float far = reach(eye, dir);
+    float open = far < 0.0 ? 1.0 : 0.0;   // 波にさえぎられず、空が見える
+    float y = p.y;
     float day = uDay;
     vec3 haze = skyAt(p.x, 0.0);
     vec3 col;
     float cover = 0.0;
 
-    if (y > 0.0) {
+    if (open > 0.5) {
+      y = max(y, 0.0005);
       col = skyAt(p.x, y);
       // 雲：地平線へ向かって細かく詰まる。風下へ流れる
       vec2 cp = vec2(p.x, 1.0) / (y + 0.16) * 0.62 + uWindDir * uTime * (0.004 + uWind * 0.020);
@@ -145,30 +265,7 @@ const fragmentShader = `
       col += star * uStars * smoothstep(0.01, 0.12, y) * 0.5;
       col = mix(col, cloudCol, cover * 0.88);
     } else {
-      float h = -y;
-      float dist = 0.30 * uEye / (h + 0.012);
-      vec2 w = vec2(p.x * dist * 2.0, dist * 2.0);
-      float e = 0.05 + dist * 0.03;
-      float h0 = waves(w);
-      vec2 g = vec2(waves(w + vec2(e, 0.0)) - h0, waves(w + vec2(0.0, e)) - h0) / e;
-      float amp = (0.10 + uWind * 0.55) * smoothstep(26.0, 1.5, dist);
-      float facing = clamp(0.5 - g.y * amp * 1.5, 0.0, 1.0);
-      float fres = mix(0.22, 0.92, pow(clamp(1.0 - h * 2.4, 0.0, 1.0), 2.2));
-      // 海面に映る空（波の向きで、映る高さが変わる）
-      vec3 refl = skyAt(p.x, 0.02 + facing * 0.35);
-      // 海そのものの色（その海で測った色 × 降りそそぐ光）
-      vec3 body = uSeaBody;
-      col = mix(body, refl, clamp(fres * (0.45 + facing * 0.65), 0.0, 1.0));
-      col += body * smoothstep(0.55, 0.95, h0) * 0.8 * amp;
-      // 海面に伸びる太陽と月の光の道（雲があれば弱い）
-      float glint = exp(-pow((p.x - uSunP.x) * (6.0 - h * 4.0), 2.0) * 2.6) * smoothstep(0.50, 0.98, h0);
-      col += uSunCol * glint * uSunOn * smoothstep(-0.02, 0.05, uSunP.y) * (1.0 - uClouds * 0.85) * 0.5;
-      float mglint = exp(-pow((p.x - uMoonP.x) * (6.0 - h * 4.0), 2.0) * 2.6) * smoothstep(0.50, 0.98, h0);
-      col += uMoonCol * mglint * uMoonOn * smoothstep(-0.02, 0.05, uMoonP.y) * uMoonIllum * (1.0 - uClouds * 0.85) * (1.0 - day) * 0.3;
-      // 白波：約 5 m/s から立ち始める
-      float cap = smoothstep(0.92 - uWind * 0.30, 1.02 - uWind * 0.16, h0 + noise(w * 3.2) * 0.14);
-      col = mix(col, haze * 0.75 + 0.1 * day + 0.03, cap * smoothstep(0.24, 0.62, uWind) * 0.72);
-      col = mix(col, haze, smoothstep(10.0, 26.0, dist) * 0.82);
+      col = sea(eye, dir, far, haze);
     }
 
     // 霧と雪煙は、水平線から包む
@@ -224,7 +321,7 @@ const fragmentShader = `
       sv.y /= uSquash.x;
       float sd = length(sv);
       float sr = max(${Math.tan((SUN_RADIUS_DEG * Math.PI) / 180)}, uPixel * 1.2);
-      float sun = smoothstep(sr + uPixel, sr - uPixel, sd) * uSunOn * step(0.0, y) * through;
+      float sun = smoothstep(sr + uPixel, sr - uPixel, sd) * uSunOn * open * through;
       col = mix(col, uSunCol, sun);
       // まぶしさ（目の中で、明るい光がにじむ）
       col += uSunCol * exp(-sd / (sr * 6.0)) * 0.35 * uSunOn * step(0.0, uSunP.y) * (1.0 - cover) * (1.0 - veilA);
@@ -233,7 +330,7 @@ const fragmentShader = `
       dv.y /= uSquash.y;
       float mr = max(${Math.tan((MOON_RADIUS_DEG * Math.PI) / 180)}, uPixel * 1.2);
       float dm = length(dv);
-      float disc = smoothstep(mr + uPixel, mr - uPixel, dm) * step(0.0, y);
+      float disc = smoothstep(mr + uPixel, mr - uPixel, dm) * open;
       // 満ち欠け：光っている側（太陽の方）を軸にして、明暗の境目を決める
       vec2 ax = vec2(dot(dv, uMoonLimb), dot(dv, vec2(-uMoonLimb.y, uMoonLimb.x))) / mr;
       float lit = smoothstep(-0.10, 0.10, ax.x - (1.0 - 2.0 * uMoonIllum) * sqrt(max(0.0, 1.0 - ax.y * ax.y)));
@@ -358,7 +455,7 @@ export function SurfaceView({
     uniforms: {
       ...Object.fromEntries(
         ['uTime', 'uWind', 'uRain', 'uSnow', 'uClouds', 'uFog', 'uReady', 'uDay', 'uColour', 'uStars', 'uAspect', 'uTanHalf',
-          'uPixel', 'uSkyHalf', 'uSunOn', 'uMoonOn', 'uMoonIllum', 'uMoonMapOn', 'uUnder', 'uEye', 'uOpacity', 'uLook']
+          'uPixel', 'uSkyHalf', 'uSunOn', 'uMoonOn', 'uMoonIllum', 'uMoonMapOn', 'uUnder', 'uEye', 'uOpacity', 'uLook', 'uTop', 'uSteep', 'uRipple']
           .map((name) => [name, { value: 0 }]),
       ),
       uSky: { value: texture },
@@ -372,6 +469,10 @@ export function SurfaceView({
       uMoonNorth: { value: new THREE.Vector2(0, 1) },
       uSquash: { value: new THREE.Vector2(1, 1) },
       uMoonMap: { value: BLANK as THREE.Texture },
+      uSlopeVar: { value: new THREE.Vector3() },
+      uChop: { value: new THREE.Vector2(1, 1) },
+      uCrestAt: { value: new THREE.Vector2(1, 0) },
+      uLong: { value: null }, uMiddle: { value: null }, uShort: { value: null },
     },
     vertexShader,
     fragmentShader,
@@ -380,6 +481,15 @@ export function SurfaceView({
     depthWrite: false,
   }), [texture])
   useEffect(() => () => material.dispose(), [material])
+
+  // 波の絵（lib/scene/oceanField.ts）。風が変わっても波が急に跳ばないよう、風の強さはゆっくり追いかける
+  const gl = useThree((s) => s.gl)
+  const field = useMemo(() => createOceanField(), [])
+  useEffect(() => () => field.dispose(), [field])
+  const sea = useRef({ wind: -1, state: seaFromWind(0) })
+  const seaClock = useRef(Math.random() * 3600)   // 開くたびに、ちがう波から始まる
+  const calmView = useRef(false)
+  useEffect(() => { calmView.current = window.matchMedia('(prefers-reduced-motion: reduce)').matches }, [])
 
   useFrame((state, rawDelta) => {
     const delta = Math.min(rawDelta, 0.1)
@@ -477,7 +587,28 @@ export function SurfaceView({
     // 水の中に居るあいだは、水に入った色のまま
     if (!atSurface && moment.current == null) { under = 1; eye = 0.15 }
     u.uUnder.value = under
-    u.uEye.value = eye
+    const wind = sea.current.wind < 0 || u.uReady.value < 0.02 ? windSpeed : sea.current.wind + (windSpeed - sea.current.wind) * Math.min(1, delta * 0.3)
+    if (Math.abs(wind - sea.current.state.wind) > 0.01 || sea.current.wind < 0) sea.current.state = seaFromWind(wind)
+    sea.current.wind = wind
+    const waves = sea.current.state
+    const rough = Math.hypot(waves.height[0], waves.height[1])
+    // 目は、いつも足もとの海面から 2 m。波に浮いて、ゆっくり上下する。谷では、まわりの波が水平線より高く見える。
+    // 体の傾きは入れない（酔わないように。作り手が決めた）。動きを減らす設定の人には、上下をほとんど止め、高い所から見せる
+    const here = heightHere(waves, seaClock.current + t)
+    const ride = calmView.current ? 0.15 : 1
+    const standing = Math.max(here + 1, here * ride + 2 + (1 - ride) * 2.3 * rough)
+    u.uEye.value = here + (standing - here) * eye
+    u.uTop.value = rough * 3.6 + 0.02
+    u.uSteep.value = 0.06 + 2.2 * Math.sqrt(waves.slope[0] + waves.slope[1])
+    // 海面の傾きの分散は、風の速さで決まる（Cox と Munk, 1954 の実測）。式の波だけでは足りないので、
+    // 足りない分の半分を、見えている波の傾きに足し、残りの半分を、見えないほど細かいさざ波とする（分け方は作り手が決めた）
+    const [long, middle, short] = waves.slope
+    const lack = Math.max(0, 0.003 + 0.00512 * waves.wind - long - middle - short)
+    const chopMiddle = middle + lack * 0.15, chopShort = short + lack * 0.35
+    ;(u.uChop.value as THREE.Vector2).set(middle > 1e-6 ? Math.min(2.5, Math.sqrt(chopMiddle / middle)) : 1, Math.sqrt(chopShort / Math.max(short, 1e-6)))
+    ;(u.uSlopeVar.value as THREE.Vector3).set(long, chopMiddle, chopShort)
+    u.uRipple.value = Math.max(0.002, lack * 0.5)
+    ;(u.uCrestAt.value as THREE.Vector2).set(waves.height[0], clamp01((waves.wind - 4.5) / 12))
     // 水面にいるあいだと、水に入るまでと、浮上する瞬間だけ見える。
     // 水に入ったら、すぐに消えて、同じ色の水の中の背景に引き継ぐ（泡や雪が見えるように）
     const inWater = m?.kind === 'dive' && clamp01((t - m.start) / DIVE_MOMENT_SECONDS) > ENTRY_AT + 0.01
@@ -487,7 +618,12 @@ export function SurfaceView({
     // 開いたときに水面にいるなら、はじめから見せる（水の中のものが透けて見えないように）
     if (!started.current) { started.current = true; u.uOpacity.value = show }
     u.uOpacity.value = THREE.MathUtils.lerp(u.uOpacity.value, show, Math.min(1, delta * (show ? (m?.kind === 'surface' ? 4 : 1.5) : inWater ? 10 : 0.8)))
-    if (meshRef.current) meshRef.current.visible = u.uOpacity.value > 0.003
+    const visible = u.uOpacity.value > 0.003
+    if (meshRef.current) meshRef.current.visible = visible
+    if (visible) {
+      field.draw(gl, waves, seaClock.current + t, delta)
+      ;[u.uLong.value, u.uMiddle.value, u.uShort.value] = field.textures()
+    }
   })
 
   return (
