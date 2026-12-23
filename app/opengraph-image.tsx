@@ -45,11 +45,11 @@ export default async function OpengraphImage() {
             M I N A S O K O
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', marginTop: 36, fontSize: 54, lineHeight: 1.45 }}>
-            <span>世界の果ての「いま」が、</span>
-            <span>深海の音と景色になる。</span>
+            <span>本当の海に潜って</span>
+            <span>海底でゆっくり過ごす</span>
           </div>
           <div style={{ marginTop: 28, fontSize: 28, color: 'rgba(235, 245, 252, 0.72)' }}>
-            {'潜る海は、月が選ぶ。'}
+            {'行き先は月が昇るころの海です'}
           </div>
           <div style={{ marginTop: 40, fontSize: 16, letterSpacing: '0.14em', color: 'rgba(255, 255, 255, 0.7)' }}>
             {`LIVE WEATHER FROM ${PORTS.length} REMOTE SEAS · NO SIGN-UP`}

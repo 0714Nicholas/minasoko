@@ -94,7 +94,7 @@ export async function fetchSeaWeather(origin: string, atMs: number): Promise<Sea
     const json = await res.json()
     if (typeof json.windSpeed !== 'number') return null
     const temp = typeof json.temp === 'number' ? json.temp : null
-    // 画面の「スヴァールバルから北へ 520 km の海は、いま吹雪。」と同じ言葉にする
+    // 画面の「いまは吹雪で…」と同じ言葉にする
     const word = temp == null ? null : seaCondition({
       windSpeed: json.windSpeed,
       rainAmount: (Number(json.rain1h) || 0) + (Number(json.rain3h) || 0),
@@ -108,18 +108,18 @@ export async function fetchSeaWeather(origin: string, atMs: number): Promise<Sea
   }
 }
 
-// 例：「スヴァールバルから北へ 520 km の海は、いま吹雪。」（風や気温の数字は出さない）
+// 例：「スヴァールバルから北へ 520 km の海です。いまは吹雪です。」（風や気温の数字は出さない）
 function seaText(atMs: number, weather: SeaWeather): string {
   const { port, point } = seaForDive(atMs)
   const place = seaPlace(port, point)
-  if (weather?.word) return `${place}は、いま${weather.word}。`
-  return `${place}。`
+  if (weather?.word) return `${place}です。いまは${weather.word}です。`
+  return `${place}です。`
 }
 
 // 選んだ時刻に、いま月が選んでいる海を知らせる（潜航はいつでも水面から始まるので、始まる時刻は言わない）
 export function reminderMessage(atMs: number, weather: SeaWeather): PushMessage {
   return {
-    title: 'いま、月が選んでいる海',
+    title: 'いま潜れる海',
     body: seaText(atMs, weather),
     url: '/?from=push',
     tag: 'minasoko-reminder',
@@ -128,7 +128,7 @@ export function reminderMessage(atMs: number, weather: SeaWeather): PushMessage 
 
 export function testMessage(atMs: number, weather: SeaWeather): PushMessage {
   return {
-    title: '通知を受け取れます',
+    title: '通知のテストです',
     body: seaText(atMs, weather),
     url: '/?from=push',
     tag: 'minasoko-test',
