@@ -21,7 +21,9 @@ import { LOOK_DOWN, underwaterPitch } from '@/lib/scene/gaze'
 
 // 潜る瞬間と浮上する瞬間の長さ（秒）。水面を抜ける時刻に、FathomApp が水の音を合わせて鳴らす
 export const DIVE_MOMENT_SECONDS = 7.5
-export const SURFACE_MOMENT_SECONDS = 6.5
+// 浮上：水の中を昇る長さは深さで変わる（lib/schedule/rising.ts、riseSeconds で受け取る）。
+// 水面を抜けてから、立っている目の高さに戻るまでの長さ（秒）
+export const EMERGE_SECONDS = 2.8
 
 const FOV_DEG = 45 // DeepSeaCanvas のカメラと同じ縦の画角
 const HORIZON_NDC = -0.16 // 水平線を、画面の真ん中より少し下に置く（少し上を見ている）
@@ -314,7 +316,7 @@ export function SurfaceView({
   divePulse = 0, surfacePulse = 0, windDeg = 0,
   moonAltitude = -90, moonAzimuth = 90, moonIllumination = 0, atSurface = true, seaColour = null,
   moonPoleAltitude = 90, moonPoleAzimuth = 0,
-  landing = 0, gaze,
+  landing = 0, gaze, riseSeconds = 6,
 }: DeepSeaCanvasProps) {
   const meshRef = useRef<THREE.Mesh>(null)
   const seen = useRef({ dive: divePulse, surface: surfacePulse })
@@ -441,12 +443,12 @@ export function SurfaceView({
         : LOOK_AT_ENTRY + (LOOK_DOWN - LOOK_AT_ENTRY) * sm(d, ENTRY_AT, 0.7)
       if (d >= 1) moment.current = null
     } else if (m?.kind === 'surface') {
-      const r2 = clamp01((t - m.start) / SURFACE_MOMENT_SECONDS)
-      under = 1 - sm(r2, 0.70, 0.74)
-      eye = 0.15 + 0.85 * sm(r2, 0.72, 1.0)
+      const s = t - m.start
+      under = 0
+      eye = 0.15 + 0.85 * sm(s, riseSeconds, riseSeconds + EMERGE_SECONDS)
       // 浮かびながら顔を上げ、水面を抜けるときには水平線を見ている
-      look = m.pitch * (1 - sm(r2, 0.0, 0.55))
-      if (r2 >= 1) moment.current = null
+      look = m.pitch * (1 - sm(s, 0, riseSeconds * 0.85))
+      if (s >= riseSeconds + EMERGE_SECONDS) moment.current = null
     }
     // 潜る瞬間と浮上する瞬間のほかは、ゆっくり向きを変える（着地の進み具合は 1 秒ごとに届くため）
     pitch.current = m ? look : pitch.current + (look - pitch.current) * Math.min(1, delta * 1.5)
@@ -461,10 +463,12 @@ export function SurfaceView({
     // 水面にいるあいだと、水に入るまでと、浮上する瞬間だけ見える。
     // 水に入ったら、すぐに消えて、同じ色の水の中の背景に引き継ぐ（泡や雪が見えるように）
     const inWater = m?.kind === 'dive' && clamp01((t - m.start) / DIVE_MOMENT_SECONDS) > ENTRY_AT + 0.01
-    const show = atSurface || (moment.current != null && !inWater) ? 1 : 0
+    // 浮上では、上の光が見えている水の中から、海面の眺めへ、そのまま溶けるように替わる
+    const rising = m?.kind === 'surface' && t - m.start < riseSeconds - 0.2
+    const show = !rising && (atSurface || (moment.current != null && !inWater)) ? 1 : 0
     // 開いたときに水面にいるなら、はじめから見せる（水の中のものが透けて見えないように）
     if (!started.current) { started.current = true; u.uOpacity.value = show }
-    u.uOpacity.value = THREE.MathUtils.lerp(u.uOpacity.value, show, Math.min(1, delta * (show ? 1.5 : inWater ? 10 : 0.8)))
+    u.uOpacity.value = THREE.MathUtils.lerp(u.uOpacity.value, show, Math.min(1, delta * (show ? (m?.kind === 'surface' ? 4 : 1.5) : inWater ? 10 : 0.8)))
     if (meshRef.current) meshRef.current.visible = u.uOpacity.value > 0.003
   })
 

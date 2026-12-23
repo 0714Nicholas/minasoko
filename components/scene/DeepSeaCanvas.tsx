@@ -38,8 +38,11 @@ export interface DeepSeaCanvasProps {
   atSurface?: boolean
   /** 潜り始めるたびに増える数（水面を抜けて水の中へ入る演出） */
   divePulse?: number
-  /** 浮上するたびに増える数 */
+  /** 浮上するたびに増える数と、水面を抜けるまでの長さ（秒） */
   surfacePulse?: number
+  riseSeconds?: number
+  /** 浮上しているときの、雪と海底の見かけの速さ（m/秒）。浮上していないときは 0 */
+  riseSpeed?: number
   /** 風が吹いてくる向き（度、北が 0） */
   windDeg?: number
   /** 月の高度（度）・光っている割合・光っている側（1：右、-1：左） */
@@ -153,6 +156,7 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             moonAltitude={props.moonAltitude}
             moonIllumination={props.moonIllumination}
             light={props.light}
+            rising={(props.riseSpeed ?? 0) > 0}
           />
 
           {/* 泡の音には、泡が見える（光を受けて見えるものなので、暗いところでは見えない）。音そのものに色は付けない */}
@@ -172,6 +176,7 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             chlorophyll={props.seaColour?.chlorophyll}
             depthM={props.depthM ?? null}
             sinkSpeed={props.sinkSpeed ?? 0}
+            riseSpeed={props.riseSpeed ?? 0}
             windDeg={props.windDeg ?? 0}
             viewAzimuth={props.moonAzimuth ?? 90}
           />
@@ -186,6 +191,7 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             chlorophyll={props.seaColour?.chlorophyll}
             depthM={props.depthM ?? null}
             sinkSpeed={props.sinkSpeed ?? 0}
+            riseSpeed={props.riseSpeed ?? 0}
             windDeg={props.windDeg ?? 0}
             viewAzimuth={props.moonAzimuth ?? 90}
           />
@@ -196,6 +202,7 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             depthM={props.depthM ?? null}
             seabedM={props.seabed?.depthM ?? null}
             sinkSpeed={props.sinkSpeed ?? 0}
+            riseSpeed={props.riseSpeed ?? 0}
             slope={seabedSlope(props.seaName, props.seabed?.pointIndex)}
             viewAzimuth={props.moonAzimuth ?? 90}
             light={props.light}

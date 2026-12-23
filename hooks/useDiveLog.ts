@@ -11,6 +11,8 @@ type DiveLogContext = {
   source?: 'push' | null
   // 途中で閉じても「潜り終えた」と数えてよいところまで来たか（まず10分）
   reachedGoal?: boolean
+  // active が false に戻ったとき、最後まで潜ったと数えるか（途中で浮上したときは false）
+  completed?: boolean
 }
 
 type OpenDive = DiveLogContext & { id: string, startedAt: number }
@@ -45,7 +47,7 @@ function send(dive: OpenDive, completed: boolean) {
 
 /**
  * 潜航 1 回ごとに記録を 1 件送る。
- * - active が true になったら潜航開始、false に戻ったら最後まで潜った（completed）として送る
+ * - active が true になったら潜航開始、false に戻ったら送る（completed を渡さなければ、最後まで潜ったと数える）
  * - 潜航中にページを閉じたら、そこまでの時間を completed: false で送る
  */
 export function useDiveLog(active: boolean, context: DiveLogContext) {
@@ -61,7 +63,7 @@ export function useDiveLog(active: boolean, context: DiveLogContext) {
       return
     }
     if (openRef.current) {
-      send(openRef.current, true)
+      send(openRef.current, contextRef.current.completed ?? true)
       openRef.current = null
     }
   }, [active])

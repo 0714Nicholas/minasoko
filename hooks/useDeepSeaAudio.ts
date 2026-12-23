@@ -595,12 +595,13 @@ export function useDeepSeaAudio(opts: {
   }, [])
 
   // 0..1。AudioContext 生成前に呼ばれても次の initAudio で反映される
-  const setVolume = useCallback((value: number) => {
+  // timeConstant（秒）を長くすると、ゆっくり変わる
+  const setVolume = useCallback((value: number, timeConstant = 0.05) => {
     const v = Math.max(0, Math.min(1, value))
     volumeRef.current = v
     const ctx = ctxRef.current
     if (ctx && masterGainRef.current) {
-      masterGainRef.current.gain.setTargetAtTime(v, ctx.currentTime, 0.05)
+      masterGainRef.current.gain.setTargetAtTime(v, ctx.currentTime, timeConstant)
     }
   }, [])
 
@@ -1066,6 +1067,11 @@ export function useDeepSeaAudio(opts: {
     // 海の和音の主音に合わせる（ずっと鳴っている和音と濁らないように）
     const root = tonicHzRef.current
 
+    // 素の音では、水の音だけ。こもった音が、水面を抜けるところ（0.9 秒後）でいちばん開く
+    if (plainRef.current) {
+      waterSwash(ctx, master, now, { from: 300, to: 3200, peak: 0.09, rise: 0.9, length: 2.4 })
+      return
+    }
     waterSwash(ctx, master, now, { from: 300, to: 3200, peak: 0.09, rise: 0.35, length: 1.8 })
 
     const dropBuffer = dropBufferRef.current

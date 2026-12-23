@@ -9,9 +9,11 @@ import type { UnderwaterLight } from '@/lib/scene/light'
 // 曇天の海では弱く、快晴の海では明るい。現地が夜なら暗く、月が出ていれば銀色の光の筋が深いところまで差す
 // light を渡したとき（みんなで潜るとき）は、正直な光の決まり（lib/scene/light.ts）だけで明るさと色を決める。
 // 最低限の明るさを足さないので、深いところでは見えなくなる
-export function SurfaceLight({ progress, clouds, outro, sunAltitude = 20, moonAltitude = -90, moonIllumination = 0, light = null }: {
+export function SurfaceLight({ progress, clouds, outro, sunAltitude = 20, moonAltitude = -90, moonIllumination = 0, light = null, rising = false }: {
   progress: number, clouds: number, outro: number, sunAltitude?: number, moonAltitude?: number, moonIllumination?: number,
   light?: UnderwaterLight | null
+  /** 浮上しているとき。顔を上げるので光が正面に入る。まぶしすぎないように弱める */
+  rising?: boolean
 }) {
   const meshRef = useRef<THREE.Mesh>(null)
   const intensity = useRef(0)
@@ -71,10 +73,10 @@ export function SurfaceLight({ progress, clouds, outro, sunAltitude = 20, moonAl
     const moon = THREE.MathUtils.smoothstep(moonAltitude, -2, 5) * moonIllumination * (1 - day) * (1 - (clouds / 100) * 0.8)
     const sky = 0.55 + day * 0.45 + moon * 0.2
     const target = light
-      ? light.level * 1.28
+      ? light.level * (rising ? 0.55 : 1.28)
       : (Math.pow(1 - depth, 1.6) * 1.2 + 0.08 + outro * 0.6) * (1 - (clouds / 100) * 0.5) * sky
     const moonTarget = light ? light.moonShare * light.level : moon
-    intensity.current = THREE.MathUtils.lerp(intensity.current, target, Math.min(1, delta * 0.5))
+    intensity.current = THREE.MathUtils.lerp(intensity.current, target, Math.min(1, delta * (rising ? 1.5 : 0.5)))
     moonLight.current = THREE.MathUtils.lerp(moonLight.current, moonTarget, Math.min(1, delta * 0.3))
     const mat = mesh.material as THREE.ShaderMaterial
     if (light) (mat.uniforms.uColor.value as THREE.Color).setRGB(light.color[0], light.color[1], light.color[2])
