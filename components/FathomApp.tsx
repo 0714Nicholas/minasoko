@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DIVE_MOMENT_SECONDS, ENTRY_AT } from '@/components/scene/SurfaceView'
 import { emitSeaEvent } from '@/lib/scene/seaEvents'
-import { EchoStrip } from '@/components/EchoStrip'
+import { SurfaceControl } from '@/components/SurfaceControl'
 import { DeepSeaCanvas } from '@/components/scene/DeepSeaCanvas'
 import { useDeepSeaAudio } from '@/hooks/useDeepSeaAudio'
 import { useWeather } from '@/hooks/useWeather'
@@ -68,8 +68,19 @@ const hudStyles = `
     letter-spacing: 0.7em; text-indent: 0.7em; font-size: 13px; font-weight: 400;
     color: rgba(255,255,255,0.78); font-family: 'Shippori Mincho', "Noto Serif JP", "Yu Mincho", serif;
   }
-  .hud-bottom-left { position: absolute; bottom: 40px; left: 32px; text-align: left; font-family: monospace; font-size: 10px; letter-spacing: 0.08em; color: rgba(255,255,255,0.5); pointer-events: auto; }
-  .hud-bottom-right { position: absolute; bottom: 40px; right: 32px; display: flex; flex-direction: column; align-items: flex-end; pointer-events: auto; }
+
+  /* 潜っているあいだの「浮上する」。入口の「潜る」と同じ書体・大きさ・高さ。ふだんは見えない */
+  .surface-control {
+    position: absolute; left: 0; width: 100%; bottom: 16vh;
+    display: flex; flex-direction: column; align-items: center;
+    opacity: 0; pointer-events: none; transition: opacity 1.6s ease;
+  }
+  .surface-control.is-shown, .surface-control:has(:focus-visible) { opacity: 1; pointer-events: auto; transition-duration: 0.5s; }
+  .surface-control .surface-button { padding: 14px 44px; text-transform: none; }
+  .surface-control:not(.is-shown):not(:has(:focus-visible)) .surface-button { pointer-events: none; }
+  .surface-control .descend-word { font-size: 20px; letter-spacing: 0.4em; margin-right: -0.4em; }
+  .surface-control .surface-resume { position: absolute; bottom: 100%; font-size: 13px; text-transform: none; letter-spacing: 0.1em; padding: 12px 16px; }
+  body.is-still, body.is-still * { cursor: none !important; }
 
   /* 入口の画面は「説明文 → 操作 → 下の余白」の順に縦へ並べる。
      高さが足りないと下の余白から縮み、それでも足りなければスクロールするので重ならない */
@@ -144,16 +155,9 @@ const hudStyles = `
   .reminder-note { font-size: 10px; opacity: 0.62; letter-spacing: 0.08em; text-align: center; line-height: 1.8; }
   .reminder-message { font-size: 10px; opacity: 0.7; letter-spacing: 0.06em; text-align: center; max-width: 280px; line-height: 1.7; }
 
-  .echo-strip { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 10px; color: rgba(255, 255, 255, 0.85); margin-top: -2px; }
-  .echo-strip canvas { display: block; }
-
-
-
   @media (max-width: 768px) {
     .fathom-logo { font-size: 14px; top: 16px; }
     .landing-stage { padding-top: 48px; }
-    .hud-bottom-left { bottom: 130px; left: 16px; font-size: 8px; max-width: 45vw; }
-    .hud-bottom-right { bottom: 130px; right: 16px; font-size: 8px; max-width: 45vw; }
     .hud-btn { padding: 4px; font-size: 9px; letter-spacing: 0.1em; }
   }
 
@@ -193,20 +197,13 @@ const hudStyles = `
     .sea-landing .window-slot { height: 100%; margin: 0; }
     .sea-landing .landing-inner { flex-direction: column; padding: 0; }
 
-    /* 潜航中は、上下の表示がぶつからないよう四隅に寄せる */
-    .hud-bottom-left { bottom: 14px; left: 16px; }
-    .hud-bottom-right { bottom: 12px; right: 16px; }
-    .surface-panel, .surface-panel.is-lower { top: 52%; }
+    /* 入口の「潜る」は右の列にあるので、潜航中は高さを合わせず、下の端に置く（海底のことばと重ねない） */
+    .surface-control { bottom: 16px !important; }
+    .surface-panel, .surface-panel.is-lower { top: 46%; }
     .surface-panel-text { font-size: 13px; line-height: 1.8; }
   }
 
 `
-
-function visibilityClass(settled: boolean, stagger?: 1 | 2 | 3 | 4 | 5 | 6): string {
-  const base = settled ? 'ui-revealed' : 'ui-veiled'
-  const staggerCls = stagger ? `ui-stagger-${stagger}` : ''
-  return [base, staggerCls].filter(Boolean).join(' ')
-}
 
 // 海の名前を、折り返してよい所（「与那国から」のあと）で分けて書く
 function SeaPlaceText({ parts, after = '' }: { parts: [string, string], after?: string }) {
@@ -251,7 +248,8 @@ function EntranceStage({ sea, seaWord, moonWord, onDive, isLeaving }: {
   seaWord: string | null
   /** 「月が昇る。」「月が昇ったところ。」。分からないときは null */
   moonWord: string | null
-  onDive: () => void
+  /** 押した「潜る」を渡す（「浮上する」を同じ高さに出すため） */
+  onDive: (button: HTMLElement) => void
   isLeaving: boolean
 }) {
   return (
@@ -275,7 +273,7 @@ function EntranceStage({ sea, seaWord, moonWord, onDive, isLeaving }: {
         <button
           type="button"
           className={`descend-beacon in-flow ${isLeaving ? 'is-leaving' : ''}`}
-          onClick={onDive}
+          onClick={(e) => onDive(e.currentTarget)}
           disabled={isLeaving}
         >
           <span className="descend-word font-mincho">潜る</span>
@@ -370,7 +368,7 @@ export function FathomApp() {
   const progress = !hasDescended || !settled ? 0 : 0.18 + 0.82 * (dive.depthM / sea.seabedDepth)
   // 海底に着いて終わるので、最後に水面の光へ戻る演出はしない
   const surfaceOutro = 0
-  // いま居る海の、いまの水深（m）。潜っている人だけ。画面には数字で出さない（光の暗さと、ソナーの帯で見せる）
+  // いま居る海の、いまの水深（m）。潜っている人だけ。画面には数字で出さない（光の暗さと、こだまが返るまでの時間で分かる）
   const depthMeters = hasDescended ? dive.depthM : null
   // いまの沈む速さ（m/秒）。雪は、この速さで上へ流れて見える（海底では 0）
   const sinkSpeed = dive.speed
@@ -553,8 +551,10 @@ export function FathomApp() {
 
   // 潜る。いつ押しても、その海の水面から沈み始める
   const { start: startDive } = dive
-  const handleDive = useCallback(() => {
+  const [beaconBottom, setBeaconBottom] = useState<number | null>(null)
+  const handleDive = useCallback((button: HTMLElement) => {
     if (hasDescended) return
+    setBeaconBottom(window.innerHeight - button.getBoundingClientRect().bottom)
     leaveLanding()
     startDive()
     beginDescent()
@@ -614,7 +614,8 @@ export function FathomApp() {
 
       <div className="scene-vignette" />
 
-      <div className="fathom-logo">
+      {/* 題字は入口だけ。潜っているあいだの画面は、海だけにする */}
+      <div className="fathom-logo" style={{ opacity: hasDescended ? 0 : 1 }}>
         M I N A S O K O
       </div>
 
@@ -646,32 +647,14 @@ export function FathomApp() {
           </div>
         ) : null}
 
+        {/* 海の時計は止まらないので、一時停止は置かない。電話などで音が止まったときだけ「音を再開する」を出す */}
         {hasDescended && settled ? (
-          <>
-            {/* 真下の海底までの距離を、音で測る帯（数字は出さない） */}
-            {sonar ? (
-              <div className={`hud-bottom-left ${visibilityClass(settled, 2)}`}>
-                <EchoStrip
-                  startsAt={sonar.epochMs}
-                  diveMs={sea.diveMs}
-                  seabedM={sea.seabedDepth}
-                  intervalMs={pingMs}
-                />
-              </div>
-            ) : null}
-
-            <div className={`hud-bottom-right ${visibilityClass(settled, 4)}`}>
-              {/* 海の時計は止まらないので、一時停止は置かない。電話などで音が止まったときだけ再開を出す */}
-              {!audio.running ? (
-                <button type="button" className="hud-btn landing-link" onClick={() => { beginDescent(); void audio.resume(); triggerResonance(0.18) }}>
-                  <span className="font-mincho">音を再開する</span>
-                </button>
-              ) : null}
-              <button type="button" className="hud-btn landing-link-quiet" onClick={leaveDive}>
-                <span className="font-mincho">浮上する</span>
-              </button>
-            </div>
-          </>
+          <SurfaceControl
+            bottomPx={beaconBottom}
+            audioRunning={audio.running}
+            onSurface={leaveDive}
+            onResumeAudio={() => { beginDescent(); void audio.resume(); triggerResonance(0.18) }}
+          />
         ) : null}
       </div>
     </main>
