@@ -58,7 +58,7 @@ export interface DeepSeaCanvasProps {
   seaColour?: SeaColour | null
   /** 正直な光。渡すと、光を受けて見えるものは、この明るさでしか見えない */
   light?: UnderwaterLight | null
-  /** ソナー（音を出す時刻と、海底の深さ）。海底は、画面の左下の帯（EchoStrip）で音で知る */
+  /** ソナー（音を出す時刻と、海底の深さ）。海底は、音で知る */
   sonar?: (SonarState & { pointIndex: number }) | null
   /** いまの水深（m）。潜っていないときは null */
   depthM?: number | null
