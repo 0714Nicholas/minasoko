@@ -1,11 +1,11 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { DIVE_MOMENT_SECONDS, ENTRY_AT } from '@/components/scene/SurfaceView'
+import { DIVE_MOMENT_SECONDS, EMERGE_SECONDS, ENTRY_AT } from '@/components/scene/SurfaceView'
 import { emitSeaEvent } from '@/lib/scene/seaEvents'
 import { SurfaceControl } from '@/components/SurfaceControl'
 import { DeepSeaCanvas } from '@/components/scene/DeepSeaCanvas'
-import { useDeepSeaAudio } from '@/hooks/useDeepSeaAudio'
+import { DEFAULT_MASTER_VOLUME, useDeepSeaAudio } from '@/hooks/useDeepSeaAudio'
 import { useWeather } from '@/hooks/useWeather'
 import { seaPlace, seaPlaceParts } from '@/lib/scene/seaPlace'
 import { seaCondition } from '@/lib/weather/seaCondition'
@@ -332,6 +332,7 @@ export function FathomApp() {
   const { sea, startedAt } = dive
   const hasDescended = startedAt != null
   const onSeabed = settled && dive.phase === 'seabed'
+  const rising = dive.phase === 'rising'
   const divePoint = sea.point
   const weatherName = `${sea.port.name} offshore`
   const { data, loading } = useWeather(weatherName, divePoint, dive.weatherAt)
@@ -354,8 +355,10 @@ export function FathomApp() {
   // その海の、月の出。入口で「月が昇る。」「月が昇ったところ。」と言う
   const moonriseOffsetMin = sea.moonriseOffsetMin
   const minuteNow = Math.floor(Date.now() / 60_000) * 60_000
-  const moonWord = moonriseOffsetMin == null ? null
-    : moonriseOffsetMin - (minuteNow - dive.chosenAt) / 60_000 >= 0 ? '月が昇る。' : '月が昇ったところ。'
+  const moonriseInMin = moonriseOffsetMin == null ? null : moonriseOffsetMin - (minuteNow - dive.chosenAt) / 60_000
+  // 長く潜って戻ってきたときは、もう「昇ったところ」ではないので、月のことは言わない
+  const moonWord = moonriseInMin == null || (dive.surfacedAt != null && moonriseInMin < -60) ? null
+    : moonriseInMin >= 0 ? '月が昇る。' : '月が昇ったところ。'
 
   // 窓と光に使う、その海の空。1 分ごとに計算し直せば十分
   const sun = data ? sunPosition(minuteNow, data.coord.lat, data.coord.lon) : null
@@ -438,12 +441,38 @@ export function FathomApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // 潜航をやめて入口へ戻る。音を引かせてから読み込み直すので、潜った記録も残る。
-  // 以前の招待リンク（?room=）で開いていても、ふつうの入口へ戻る
-  const leaveDive = useCallback(() => {
-    setVolume(0)
-    window.setTimeout(() => window.location.assign('/'), 500)
-  }, [setVolume])
+  // 浮上する。数秒かけて明るくなり、潜ったのと同じ海の水面に出る。
+  // 水面を抜けると、その海の音がゆっくり引き、入口のことばが戻る
+  const [surfacePulse, setSurfacePulse] = useState(0)
+  const [riseSeconds, setRiseSeconds] = useState(6)
+  const riseTimersRef = useRef<number[]>([])
+  const clearRiseTimers = useCallback(() => {
+    riseTimersRef.current.forEach((id) => window.clearTimeout(id))
+    riseTimersRef.current = []
+  }, [])
+  useEffect(() => clearRiseTimers, [clearRiseTimers])
+  const leaveDive = () => {
+    if (rising || !hasDescended) return
+    const ms = dive.rise()
+    setRiseSeconds(ms / 1000)
+    setSurfacePulse((p) => p + 1)
+    clearRiseTimers()
+    const later = (at: number, run: () => void) => riseTimersRef.current.push(window.setTimeout(run, at))
+    if (audio.running) later(ms - 900, () => audio.triggerSurfacing())
+    later(ms + 1500, () => setVolume(0, 1.6))
+    later(ms + 9500, () => void audio.suspend())
+  }
+  // 水面を抜けたら、入口の画面を戻す（ことばは、目の高さが戻ってから）
+  const { surfacedAt } = dive
+  const { reset: resetDescent } = descentCtl
+  useEffect(() => {
+    if (surfacedAt == null) return
+    resetDescent()
+    setBeaconLeaving(true)
+    setBeaconMounted(true)
+    const id = window.setTimeout(() => setBeaconLeaving(false), EMERGE_SECONDS * 1000)
+    return () => window.clearTimeout(id)
+  }, [resetDescent, surfacedAt])
 
   useEffect(() => {
     const nav = navigator as any
@@ -506,12 +535,14 @@ export function FathomApp() {
   // 潜航 1 回ごとの記録（検証用の数字。画面には出さず、アプリの動きも変えない）
   const openedFromPush = useOpenedFromPush()
   // 時刻表はないので slotStart は空。mode の値は、データベースの制約に合わせて前のまま（docs/metrics.md）
-  useDiveLog(hasDescended && settled && !onSeabed, {
+  useDiveLog(hasDescended && settled && !onSeabed && !rising, {
     seed: selfId,
     mode: 'scheduled',
     port: currentPortName,
     slotStart: null,
     source: openedFromPush ? 'push' : null,
+    // 海底に着いたら「最後まで潜った」。途中で浮上したら、そうは数えない
+    completed: onSeabed,
   })
 
   // タブが裏にあるとき用の通知。海底に着いたことだけを知らせる（数字は出さない）
@@ -537,7 +568,7 @@ export function FathomApp() {
   const defaultTitleRef = useRef<string | null>(null)
   useEffect(() => {
     if (defaultTitleRef.current == null) defaultTitleRef.current = document.title
-    const prefix = depthMeters == null ? null : onSeabed ? '(海底)' : '(潜航中)'
+    const prefix = depthMeters == null || rising ? null : onSeabed ? '(海底)' : '(潜航中)'
     document.title = prefix ? `${prefix} · ${SITE_NAME}` : defaultTitleRef.current
   })
 
@@ -554,12 +585,15 @@ export function FathomApp() {
   const hudRef = useRef<HTMLDivElement>(null)
   const handleDive = useCallback((button: HTMLElement) => {
     if (hasDescended) return
+    // 浮上のあとの、音が引いていく途中でも潜れるように
+    clearRiseTimers()
+    setVolume(DEFAULT_MASTER_VOLUME, 0.3)
     setBeaconTop(button.getBoundingClientRect().top - (hudRef.current?.getBoundingClientRect().top ?? 0))
     leaveLanding()
     startDive()
     beginDescent()
     startDiveMoment()
-  }, [beginDescent, hasDescended, leaveLanding, startDive, startDiveMoment])
+  }, [beginDescent, clearRiseTimers, hasDescended, leaveLanding, setVolume, startDive, startDiveMoment])
 
   if (isSeedLoading || !selfId) {
     return (
@@ -594,6 +628,9 @@ export function FathomApp() {
           sunAzimuth={sun?.azimuth ?? 180}
           atSurface={beaconMounted}
           divePulse={divePulse}
+          surfacePulse={surfacePulse}
+          riseSeconds={riseSeconds}
+          riseSpeed={dive.riseSpeed}
           windDeg={data?.windDeg ?? 0}
           moonAltitude={moon?.altitude ?? -90}
           moonAzimuth={moon?.azimuth ?? 90}
@@ -631,12 +668,12 @@ export function FathomApp() {
 
       <div ref={hudRef} className="hud-overlay" style={{ position: 'absolute', inset: 0, zIndex: 50, pointerEvents: 'none' }}>
 
-        {onSeabed ? (
+        {onSeabed || rising ? (
           <div
             className="surface-panel is-lower"
             style={{
-              opacity: seabedWords ? 1 : 0,
-              visibility: seabedWords ? 'visible' : 'hidden',
+              opacity: onSeabed && seabedWords ? 1 : 0,
+              visibility: onSeabed && seabedWords ? 'visible' : 'hidden',
               transition: 'opacity 3s ease, visibility 3s',
             }}
           >
@@ -651,6 +688,7 @@ export function FathomApp() {
         {hasDescended && settled ? (
           <SurfaceControl
             topPx={beaconTop}
+            leaving={rising}
             audioRunning={audio.running}
             onSurface={leaveDive}
             onResumeAudio={() => { beginDescent(); void audio.resume(); triggerResonance(0.18) }}

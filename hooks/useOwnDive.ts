@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { seaForDive, type DiveSea } from '@/lib/schedule/moonSea'
+import { riseLengthMs, risingDepth, risingLookSpeed } from '@/lib/schedule/rising'
 import { diveLengthMs, landingProgress, sinkingDepth, sinkingSpeed } from '@/lib/schedule/sinking'
 
 // 水面で待つあいだに月が動いたら、海を選び直す間隔。
@@ -19,7 +20,8 @@ export type OwnDive = {
   weatherAt: number
   /** 「潜る」を押した時刻。まだ水面にいるあいだは null */
   startedAt: number | null
-  phase: 'surface' | 'diving' | 'seabed'
+  /** rising：「浮上する」を押してから、水面を抜けるまで */
+  phase: 'surface' | 'diving' | 'seabed' | 'rising'
   /** いまの水深（m）。水面では 0 */
   depthM: number
   /** いまの沈む速さ（m/秒） */
@@ -30,7 +32,13 @@ export type OwnDive = {
   fraction: number | null
   /** 海底に着いてからの長さ（ms）。着くまでは 0 */
   onSeabedMs: number
+  /** 浮上しているときの、雪と海底の見かけの速さ（m/秒）。それ以外は 0 */
+  riseSpeed: number
+  /** 潜って、水面に戻ってきた時刻。まだ潜っていなければ null */
+  surfacedAt: number | null
   start: () => void
+  /** 浮上を始める。水面を抜けるまでの長さ（ms）を返す */
+  rise: () => number
 }
 
 /**
@@ -40,16 +48,28 @@ export type OwnDive = {
 export function useOwnDive(): OwnDive {
   const [chosenAt, setChosenAt] = useState(() => Date.now())
   const [startedAt, setStartedAt] = useState<number | null>(null)
+  const [rising, setRising] = useState<{ at: number, fromM: number, ms: number } | null>(null)
+  const [surfacedAt, setSurfacedAt] = useState<number | null>(null)
   const [now, setNow] = useState(chosenAt)
 
   useEffect(() => {
     const id = window.setInterval(() => {
       const t = Date.now()
       setNow(t)
-      if (startedAt == null && t - chosenAt >= RECHOOSE_MS) setChosenAt(t)
-    }, 1000)
+      if (rising) {
+        // 水面を抜けた。潜ったのと同じ海に出る
+        if (t - rising.at >= rising.ms) {
+          setRising(null)
+          setStartedAt(null)
+          setSurfacedAt(t)
+        }
+      } else if (startedAt == null && t - (surfacedAt ?? chosenAt) >= RECHOOSE_MS) {
+        setChosenAt(t)
+        setSurfacedAt(null)
+      }
+    }, rising ? 100 : 1000)
     return () => window.clearInterval(id)
-  }, [chosenAt, startedAt])
+  }, [chosenAt, rising, startedAt, surfacedAt])
 
   const sea = useMemo(() => {
     const s = seaForDive(chosenAt)
@@ -63,18 +83,32 @@ export function useOwnDive(): OwnDive {
   }, [])
 
   const elapsed = startedAt == null ? 0 : Math.max(0, now - startedAt)
-  const phase = startedAt == null ? 'surface' : elapsed < sea.diveMs ? 'diving' : 'seabed'
+  const phase = startedAt == null ? 'surface' : rising ? 'rising' : elapsed < sea.diveMs ? 'diving' : 'seabed'
+
+  const rise = () => {
+    if (rising) return Math.max(0, rising.at + rising.ms - Date.now())
+    const t = Date.now()
+    const fromM = startedAt == null ? 0 : sinkingDepth(t - startedAt, sea.seabedDepth, sea.diveMs)
+    const ms = riseLengthMs(fromM)
+    setNow(t)
+    setRising({ at: t, fromM, ms })
+    return ms
+  }
+
   return {
     sea,
     chosenAt,
     weatherAt: chosenAt + Math.floor(Math.max(0, now - chosenAt) / WEATHER_MS) * WEATHER_MS,
     startedAt,
     phase,
-    depthM: phase === 'surface' ? 0 : sinkingDepth(elapsed, sea.seabedDepth, sea.diveMs),
+    depthM: phase === 'surface' ? 0 : rising ? risingDepth(now - rising.at, rising.fromM, rising.ms) : sinkingDepth(elapsed, sea.seabedDepth, sea.diveMs),
     speed: phase === 'diving' ? sinkingSpeed(elapsed, sea.seabedDepth, sea.diveMs) : 0,
     landing: phase === 'surface' ? 0 : landingProgress(elapsed, sea.diveMs),
     fraction: phase === 'diving' ? elapsed / sea.diveMs : null,
     onSeabedMs: phase === 'seabed' ? elapsed - sea.diveMs : 0,
+    riseSpeed: rising ? risingLookSpeed(now - rising.at, rising.ms) : 0,
+    surfacedAt,
     start,
+    rise,
   }
 }

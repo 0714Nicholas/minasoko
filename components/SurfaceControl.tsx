@@ -13,15 +13,17 @@ const ARM_MS = 600
  * 水に入った直後にも出さない（沈み始めた瞬間に、出口を見せない）。
  * 音が止まったとき（電話など）は、「音を再開する」と一緒に出したままにする
  */
-export function SurfaceControl({ topPx, audioRunning, onSurface, onResumeAudio }: {
+export function SurfaceControl({ topPx, leaving, audioRunning, onSurface, onResumeAudio }: {
   /** 押したときの「潜る」の上の端の位置（潜航中の表示の枠の上から）。分からなければ CSS の初期値 */
   topPx: number | null
+  /** 押したあと、浮上しているあいだ。文字は消えていく */
+  leaving: boolean
   audioRunning: boolean
   onSurface: () => void
   onResumeAudio: () => void
 }) {
   const [awake, setAwake] = useState(false)
-  const shown = awake || !audioRunning
+  const shown = !leaving && (awake || !audioRunning)
   // 出はじめた時刻。見えていないあいだは null
   const shownAtRef = useRef<number | null>(null)
   useEffect(() => { shownAtRef.current = shown ? performance.now() : null }, [shown])
@@ -77,11 +79,11 @@ export function SurfaceControl({ topPx, audioRunning, onSurface, onResumeAudio }
       style={topPx == null ? undefined : { top: `min(${Math.round(topPx)}px, calc(100dvh - 80px))`, bottom: 'auto' }}
     >
       {!audioRunning ? (
-        <button type="button" className="hud-btn landing-link surface-resume" onClick={onResumeAudio}>
+        <button type="button" className="hud-btn landing-link surface-resume" disabled={leaving} onClick={onResumeAudio}>
           <span className="font-mincho">音を再開する</span>
         </button>
       ) : null}
-      <button type="button" className="descend-beacon in-flow surface-button" onClick={handleSurface}>
+      <button type="button" className="descend-beacon in-flow surface-button" disabled={leaving} onClick={handleSurface}>
         <span className="descend-word font-mincho">浮上する</span>
       </button>
     </div>

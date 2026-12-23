@@ -22,11 +22,13 @@ const SIZE_M = 240
 // 海底がこれより遠いときは描かない（灯りの光が往復で届かなくなる距離）
 const SHOW_WITHIN_M = 80
 
-export function SeabedFloor({ gaze, depthM, seabedM, sinkSpeed = 0, slope, viewAzimuth, light, chlorophyll }: {
+export function SeabedFloor({ gaze, depthM, seabedM, sinkSpeed = 0, riseSpeed = 0, slope, viewAzimuth, light, chlorophyll }: {
   gaze: GazeRef
   depthM: number | null
   seabedM: number | null
   sinkSpeed?: number
+  /** 浮上しているときの見かけの速さ（m/秒）。海底は、この速さで遠ざかる */
+  riseSpeed?: number
   /** その点の海底の傾き [東へ, 北へ]（その向きへ 1 m 進むと何 m 深くなるか） */
   slope: [number, number]
   /** 見ている向き（度、北が 0）。画面の奥がこの向き、右が +90° */
@@ -37,6 +39,9 @@ export function SeabedFloor({ gaze, depthM, seabedM, sinkSpeed = 0, slope, viewA
   const meshRef = useRef<THREE.Mesh>(null)
   const scene = useThree((s) => s.scene)
   const shownDepth = useRef<number | null>(null)
+  const floorLux = useRef(0)
+  // 浮上では、離れながら数秒で水の色に溶ける（1：見えている、0：消えた）
+  const fade = useRef(1)
   const table = useMemo(() => lampTable(chlorophyll), [chlorophyll])
 
   const material = useMemo(() => new THREE.ShaderMaterial({
@@ -51,6 +56,7 @@ export function SeabedFloor({ gaze, depthM, seabedM, sinkSpeed = 0, slope, viewA
       uGain: { value: 0 },
       uColour: { value: 1 },
       uWater: { value: new THREE.Color(0, 0, 0) },
+      uFade: { value: 1 },
     },
     vertexShader: `
       uniform float uDrop;
@@ -78,6 +84,7 @@ export function SeabedFloor({ gaze, depthM, seabedM, sinkSpeed = 0, slope, viewA
       uniform float uGain;
       uniform float uColour;
       uniform vec3 uWater;
+      uniform float uFade;
       varying vec3 vView;
       varying vec3 vNormal;
       varying vec3 vUp;
@@ -110,7 +117,7 @@ export function SeabedFloor({ gaze, depthM, seabedM, sinkSpeed = 0, slope, viewA
         tint = mix(vec3(dot(tint, vec3(0.3, 0.59, 0.11))), tint, uColour);
         vec3 lit = tint * uGain * pow(max(lum, 0.0) / uAdapt, 0.6);
         // 遠い所は、水そのものの色に溶ける（uWater は、水の中の背景と同じ線形の色）
-        vec3 linear = lit + uWater * (1.0 - back.w);
+        vec3 linear = mix(uWater, lit + uWater * (1.0 - back.w), uFade);
         gl_FragColor = vec4(pow(min(linear, vec3(1.0)), vec3(1.0 / 2.2)), 1.0);
       }
     `,
@@ -132,19 +139,27 @@ export function SeabedFloor({ gaze, depthM, seabedM, sinkSpeed = 0, slope, viewA
   useFrame((_, delta) => {
     const mesh = meshRef.current
     if (!mesh) return
-    if (depthM == null || seabedM == null) { shownDepth.current = null; mesh.visible = false; return }
+    if (depthM == null || seabedM == null) { shownDepth.current = null; fade.current = 1; mesh.visible = false; return }
     // 水深は 1 秒ごとにしか届かないので、そのあいだは沈む速さで進め、少しずつ合わせる（雪と同じ）
     if (shownDepth.current == null) shownDepth.current = depthM
-    shownDepth.current += sinkSpeed * Math.min(delta, 0.5)
-    shownDepth.current += (depthM - shownDepth.current) * Math.min(1, delta * 0.5)
+    if (riseSpeed > 0) {
+      shownDepth.current -= riseSpeed * Math.min(delta, 0.5)
+      fade.current = Math.max(0, fade.current - delta / 3.5)
+    } else {
+      shownDepth.current += sinkSpeed * Math.min(delta, 0.5)
+      shownDepth.current += (depthM - shownDepth.current) * Math.min(1, delta * 0.5)
+    }
     const drop = Math.max(EYE_M, seabedM - shownDepth.current)
-    mesh.visible = drop < SHOW_WITHIN_M
+    mesh.visible = drop < SHOW_WITHIN_M && fade.current > 0
     if (!mesh.visible) return
 
     const u = material.uniforms
     u.uDrop.value = drop
+    u.uFade.value = fade.current
     ;(u.uGrad.value as THREE.Vector2).copy(grad)
-    const ambientLux = light?.lux ?? 0
+    // 浮上では、まわりの光は水面のものに近づくが、離れていく海底に届く光は変わらない
+    if (riseSpeed === 0) floorLux.current = light?.lux ?? 0
+    const ambientLux = floorLux.current
     u.uAmbientLux.value = ambientLux
     if (light) (u.uAmbientColor.value as THREE.Color).setRGB(...light.color)
     // 目が慣れる明るさ：灯りの真ん中が海底に当たる所と、まわりの光に照らされた海底の、明るいほう

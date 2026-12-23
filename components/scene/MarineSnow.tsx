@@ -18,7 +18,7 @@ const CAMERA_Z = 4.5 // DeepSeaCanvas のカメラの位置
 
 export function MarineSnow({
   variant = 'near', progress = 0, windSpeed = 0, windDeg = 0, viewAzimuth = 90,
-  resonancePulse = 0, lightLevel = 1, lightColor = null, lightLux = null, chlorophyll, depthM = null, sinkSpeed = 0,
+  resonancePulse = 0, lightLevel = 1, lightColor = null, lightLux = null, chlorophyll, depthM = null, sinkSpeed = 0, riseSpeed = 0,
 }: {
   variant?: 'near' | 'far', progress?: number,
   /** 海面の風の速さ（m/秒）と、吹いてくる向き（度、北が 0） */
@@ -38,12 +38,16 @@ export function MarineSnow({
   depthM?: number | null,
   /** いまの沈む速さ（m/秒） */
   sinkSpeed?: number,
+  /** 浮上しているときの見かけの速さ（m/秒）。雪は、この速さで下へ流れる */
+  riseSpeed?: number,
 }) {
   const pointsRef = useRef<THREE.Points>(null)
   const prevPulse = useRef(resonancePulse)
   const blastForce = useRef(0)
   // 画面の上で動かしている水深。水深は 1 秒ごとにしか届かないので、そのあいだは沈む速さで進め、少しずつ合わせる
   const shownDepth = useRef<number | null>(null)
+  // 浮上で、見かけより速く通り過ぎた深さ（m）
+  const skipped = useRef(0)
 
   const count = variant === 'near' ? 350 : 1600
   // 近い雪は自分のまわり 6 m、遠い雪は 12 m まで（横と前後）
@@ -192,9 +196,12 @@ export function MarineSnow({
     if (depthM == null) {
       shownDepth.current = null
     } else {
-      if (shownDepth.current == null) shownDepth.current = depthM
+      if (shownDepth.current == null) { shownDepth.current = depthM; skipped.current = 0 }
+      const before = shownDepth.current
       shownDepth.current += sinkSpeed * Math.min(delta, 0.5)
-      shownDepth.current += (depthM - shownDepth.current) * Math.min(1, delta * 0.5)
+      shownDepth.current += (depthM - shownDepth.current) * Math.min(1, delta * (riseSpeed > 0 ? 3 : 0.5))
+      // 浮上では、水深は一気に変わるが、雪は見かけの速さでしか流さない（差をためておく）
+      if (riseSpeed > 0) skipped.current += before - riseSpeed * Math.min(delta, 0.5) - shownDepth.current
     }
     const depth = Math.max(0, shownDepth.current ?? 0)
 
@@ -208,7 +215,7 @@ export function MarineSnow({
 
     if (pointsRef.current) {
       const mat = pointsRef.current.material as THREE.ShaderMaterial
-      mat.uniforms.uRise.value = depth % WRAP
+      mat.uniforms.uRise.value = (depth + skipped.current) % WRAP
       ;(mat.uniforms.uSwell.value as THREE.Vector3).set(along * Math.sin(toward), radius * Math.sin(phase), -along * Math.cos(toward))
       mat.uniforms.uDepth.value = THREE.MathUtils.lerp(mat.uniforms.uDepth.value, progress, 0.05)
       mat.uniforms.uBlast.value = blastForce.current
