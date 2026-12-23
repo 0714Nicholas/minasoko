@@ -12,7 +12,7 @@ import type { UnderwaterLight } from '@/lib/scene/light'
 export function SurfaceLight({ progress, clouds, outro, sunAltitude = 20, moonAltitude = -90, moonIllumination = 0, light = null, rising = false }: {
   progress: number, clouds: number, outro: number, sunAltitude?: number, moonAltitude?: number, moonIllumination?: number,
   light?: UnderwaterLight | null
-  /** 浮上しているとき。顔を上げるので光が正面に入る。まぶしすぎないように弱める */
+  /** 浮上しているとき。上の光は WaterPassage が描くので、消す */
   rising?: boolean
 }) {
   const meshRef = useRef<THREE.Mesh>(null)
@@ -73,10 +73,10 @@ export function SurfaceLight({ progress, clouds, outro, sunAltitude = 20, moonAl
     const moon = THREE.MathUtils.smoothstep(moonAltitude, -2, 5) * moonIllumination * (1 - day) * (1 - (clouds / 100) * 0.8)
     const sky = 0.55 + day * 0.45 + moon * 0.2
     const target = light
-      ? light.level * (rising ? 0.55 : 1.28)
+      ? light.level * (rising ? 0 : 1.28)
       : (Math.pow(1 - depth, 1.6) * 1.2 + 0.08 + outro * 0.6) * (1 - (clouds / 100) * 0.5) * sky
     const moonTarget = light ? light.moonShare * light.level : moon
-    intensity.current = THREE.MathUtils.lerp(intensity.current, target, Math.min(1, delta * (rising ? 1.5 : 0.5)))
+    intensity.current = THREE.MathUtils.lerp(intensity.current, target, Math.min(1, delta * (rising ? 4 : 0.5)))
     moonLight.current = THREE.MathUtils.lerp(moonLight.current, moonTarget, Math.min(1, delta * 0.3))
     const mat = mesh.material as THREE.ShaderMaterial
     if (light) (mat.uniforms.uColor.value as THREE.Color).setRGB(light.color[0], light.color[1], light.color[2])

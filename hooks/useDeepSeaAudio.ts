@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { pauseBackgroundPlayback, restoreBackgroundPlayback, startBackgroundPlayback } from '@/lib/audio/backgroundPlayback'
 import { weatherToSound } from '@/lib/weather/seaCondition'
-import { createSpacePanner, glide, placeAt, surfaceHeight } from '@/lib/audio/space'
+import { warmSpacePanner, createSpacePanner, glide, placeAt, surfaceHeight } from '@/lib/audio/space'
 import { chordAt, midiToHz, seaKey } from '@/lib/audio/harmony'
 import { emitSeaEvent } from '@/lib/scene/seaEvents'
 import { echoDelaySeconds, lastPingAt, type SonarState } from '@/lib/scene/sonar'
@@ -204,6 +204,11 @@ export function useDeepSeaAudio(opts: {
   knobsRef.current = knobs
 
   const ctxRef = useRef<AudioContext | null>(null)
+  // 入口の画面が落ち着いたころに、立体音の準備だけしておく（初めて潜る瞬間に、画面が止まらないように）
+  useEffect(() => {
+    const id = window.setTimeout(() => void warmSpacePanner(), 1500)
+    return () => window.clearTimeout(id)
+  }, [])
   const [running, setRunning] = useState(false)
   // 音の部品を作り直すたびに増える。タイマーや設定を新しい部品に付け替えるために使う
   const [graphId, setGraphId] = useState(0)

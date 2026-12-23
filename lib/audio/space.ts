@@ -51,3 +51,21 @@ export function glide(panner: PannerNode, from: Vec3, to: Vec3, start: number, d
     param.linearRampToValueAtTime(b, start + duration)
   }
 }
+
+/**
+ * 立体音の計算に使うデータは、初めて使うときに読み込まれ、そのあいだ画面が 1 秒ほど止まることがある。
+ * 音を鳴らさない計算を一度しておき、「潜る」を押す前に読み込ませる（音の細かさは機器で違うので、よくある 2 つ）
+ */
+export async function warmSpacePanner(): Promise<void> {
+  if (typeof OfflineAudioContext === 'undefined') return
+  for (const rate of [48000, 44100]) {
+    try {
+      const ctx = new OfflineAudioContext(2, 256, rate)
+      const source = ctx.createBufferSource()
+      source.buffer = ctx.createBuffer(1, 256, rate)
+      source.connect(createSpacePanner(ctx, { x: 0, y: 0, z: -1 })).connect(ctx.destination)
+      source.start()
+      await ctx.startRendering()
+    } catch { /* 読み込めなくても、潜るときに読み込まれる */ }
+  }
+}
