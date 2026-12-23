@@ -32,6 +32,8 @@ export type SkyForRise = {
   /** 太陽（沈んでいれば月）の向き（右、上、前）と、その光の色と強さ */
   lightDir: [number, number, number]
   lightColour: [number, number, number]
+  /** 潜るときの光の筋の濃さ（太陽 1、月はずっと淡い） */
+  rays: number
   /** 泡を照らす光の色 */
   foam: [number, number, number]
 }

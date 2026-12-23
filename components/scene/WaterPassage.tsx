@@ -12,7 +12,7 @@ import { risingDepth } from '@/lib/schedule/rising'
 //
 // 潜るとき
 // - 水に入ると、一緒に巻き込んだ空気が白い泡になって、自分のまわりを昇っていく（泡の量と形は、作り手が決めたもの）
-// - 泡が晴れると、浅い海。太陽が出ていれば、光の筋が深い所へ向かって差し込む。筋は、太陽と反対の向きの一点へ集まって見える
+// - 泡が晴れると、浅い海。太陽が出ていれば、光の筋が深い所へ向かって差し込む。筋は、真下に近い一点へ集まって見える
 // - 横のほうは、真下より少し明るい（水に散らされた光）
 //
 // 浮上するとき（見上げる）
@@ -26,6 +26,11 @@ const REFRACTIVE_INDEX = 1.34
 const SIGHT_M = 14
 /** 横からの光と光の筋を描くのは、この深さ（m）まで */
 const SIDE_LIGHT_M = 70
+/**
+ * 潜るときに光の筋が集まる点を、真下からどれだけずらすか。作り手が決めた値。
+ * 本当の向きに集めると、低い太陽では画面の端まで寄り、水面を見上げているように見えるので、真下の近くに置く
+ */
+const RAY_LEAN = 0.22
 
 const vertexShader = `
   varying vec2 vNdc;
@@ -70,6 +75,7 @@ const lookUpShader = `
   uniform float uWind;
   uniform float uSide;     // 横のほうの明るさを足す割合（深い所では 0）
   uniform vec3 uSun;       // 太陽（夜は月）の向き
+  uniform float uRays;     // 潜るときの光の筋の濃さ
   uniform vec3 uSunCol;    // その光の色と強さ
   varying vec2 vNdc;
   ${NOISE}
@@ -140,8 +146,8 @@ const lookUpShader = `
       float near = exp(-uDepth / 12.0) * smoothstep(0.02, 0.25, length(off)) * smoothstep(1.1, 0.3, length(off)) * smoothstep(0.02, 0.40, dir.y);
       col += uSunCol * uTint * ray * near * uBright * 0.35;
     } else {
-      // 下を向いているとき：光の筋は、太陽と反対の向き（水の中で曲がったあとの光が進む向き）の一点へ集まる
-      vec3 away = -normalize(vec3(uSun.x / ${REFRACTIVE_INDEX.toFixed(2)}, 1.0, uSun.z / ${REFRACTIVE_INDEX.toFixed(2)}));
+      // 下を向いているとき：光の筋は、太陽と反対の側へ少しずれた、真下に近い一点へ集まる（RAY_LEAN）
+      vec3 away = -normalize(vec3(uSun.x * ${RAY_LEAN.toFixed(2)}, 1.0, uSun.z * ${RAY_LEAN.toFixed(2)}));
       vec3 off = dir - away * dot(dir, away);
       vec3 e1 = normalize(cross(away, vec3(0.0, 0.0, 1.0)));
       vec3 e2 = cross(away, e1);
@@ -152,7 +158,7 @@ const lookUpShader = `
       float broad = noise(ring * 4.0 + vec2(uTime * 0.16, -uTime * 0.10));
       float fine = noise(ring * 11.0 + vec2(-uTime * 0.22, uTime * 0.15) + 9.0) * 0.6 + noise(ring * 27.0 + vec2(uTime * 0.3, uTime * 0.2) + 31.0) * 0.4;
       float ray = smoothstep(0.25, 0.85, broad) * smoothstep(0.25, 0.90, fine);
-      float reach = exp(-uDepth / 22.0) * smoothstep(0.05, 0.75, length(off)) * smoothstep(0.02, 0.45, -dir.y) * uSide;
+      float reach = exp(-uDepth / 22.0) * smoothstep(0.05, 0.75, length(off)) * smoothstep(0.02, 0.45, -dir.y) * uSide * uRays;
       col += (uSunCol * 0.20 + above * 0.10 * (1.0 - smoothstep(0.5, 0.9, uClouds))) * mix(uTint, vec3(1.0), 0.12) * vec3(0.50, 0.85, 1.0) * ray * reach * uBright;
     }
 
@@ -295,7 +301,7 @@ export function WaterPassage({ gaze, divePulse = 0, diving = false, entrySeconds
 
   const back = useMemo(() => new THREE.ShaderMaterial({
     uniforms: {
-      ...Object.fromEntries(['uTime', 'uAspect', 'uUp', 'uDepth', 'uBright', 'uClouds', 'uWind', 'uSide'].map((n) => [n, { value: 0 }])),
+      ...Object.fromEntries(['uTime', 'uAspect', 'uUp', 'uDepth', 'uBright', 'uClouds', 'uWind', 'uSide', 'uRays'].map((n) => [n, { value: 0 }])),
       uTanHalf: { value: Math.tan((22.5 * Math.PI) / 180) },
       uSkyHalf: { value: 0.5 },
       uTint: { value: new THREE.Color(1, 1, 1) },
@@ -372,6 +378,7 @@ export function WaterPassage({ gaze, divePulse = 0, diving = false, entrySeconds
       u.uWind.value = Math.min(1, windSpeed / 18)
       ;(u.uSun.value as THREE.Vector3).set(...sky.lightDir)
       ;(u.uSunCol.value as THREE.Color).setRGB(...sky.lightColour)
+      u.uRays.value = sky.rays
     }
     if (showFoam) {
       const u = foam.uniforms

@@ -469,6 +469,7 @@ export function SurfaceView({
         halfWidth: (halfWidthDeg * Math.PI) / 180,
         lightDir: [v.x, v.y, v.z],
         lightColour: [disc[0] * strength, disc[1] * strength, disc[2] * strength],
+        rays: sunUp ? 1 : 0.35,
         foam: [0, 1, 2].map((k) => Math.min(1, 0.03 + (sky.texture[mid + k] / 255) * 1.1)) as [number, number, number],
       }
     }

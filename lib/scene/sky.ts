@@ -155,6 +155,8 @@ const encode = (v: number) => (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 
 //   赤が先に暗く、青や緑は明るく残って見え（プルキンエ現象）、0.005 cd/m² より暗いと、色が消えて灰色になる
 const BRIGHT_LOG = Math.log10(3e4)
 const DARK_LOG = Math.log10(3e-7)
+/** 目が慣れている明るさを、画面の光の量のどこに置くか。作り手が決めた値（文字が読みやすく、まぶしくない明るさ） */
+const SCREEN_LIGHT = 0.55
 const MESOPIC_HIGH = Math.log10(5)
 const MESOPIC_LOW = Math.log10(0.005)
 /** 慣れた目の明るさ（cd/m²）の、見え方の段階 0..1（eyeDisplay と同じ決まり） */
@@ -192,7 +194,7 @@ export function eyeDisplay(xyz: Vec3, adapt?: number): { rgb: Vec3, level: numbe
   const lin = xyzToLinearRGB(xyz).map((v) => Math.max(0, v / y)) as Vec3
   // 感じる明るさ（対数）を、画面の光の量に戻す。暗い所が明るく浮かないよう、少し強めに曲げる
   // ひとつの景色の中の明暗は、比のまま見せると強すぎる（太陽のまわりで白く飛ぶ）ので、少しだけ縮める
-  const target = Math.pow(level, 2.8) * 0.75 * Math.pow(seen / Math.max(1e-12, reference), 0.6)
+  const target = Math.pow(level, 2.8) * SCREEN_LIGHT * Math.pow(seen / Math.max(1e-12, reference), 0.6)
   // 色が消えると、灰色（1, 1, 1）に近づく
   const c = lin.map((v) => (colour * v + (1 - colour)) * target)
   // 画面で出せる明るさを超えるときは、色合いを保ったまま全体を下げる（白く飛ばさない）
