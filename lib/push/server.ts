@@ -94,7 +94,7 @@ export async function fetchSeaWeather(origin: string, atMs: number): Promise<Sea
     const json = await res.json()
     if (typeof json.windSpeed !== 'number') return null
     const temp = typeof json.temp === 'number' ? json.temp : null
-    // 画面の「いまは吹雪で…」と同じ言葉にする
+    // 画面の「いまは吹雪いています」と同じ言葉にする
     const word = temp == null ? null : seaCondition({
       windSpeed: json.windSpeed,
       rainAmount: (Number(json.rain1h) || 0) + (Number(json.rain3h) || 0),
@@ -108,11 +108,11 @@ export async function fetchSeaWeather(origin: string, atMs: number): Promise<Sea
   }
 }
 
-// 例：「スヴァールバルから北へ 520 km の海です。いまは吹雪です。」（風や気温の数字は出さない）
+// 例：「スヴァールバルからずっと北の海です。いまは吹雪いています。」（風や気温の数字は出さない）
 function seaText(atMs: number, weather: SeaWeather): string {
   const { port, point } = seaForDive(atMs)
   const place = seaPlace(port, point)
-  if (weather?.word) return `${place}です。いまは${weather.word}です。`
+  if (weather?.word) return `${place}です。いまは${weather.word}。`
   return `${place}です。`
 }
 

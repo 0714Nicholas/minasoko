@@ -1,9 +1,9 @@
 import type { FathomPort } from './ports'
 import { shortPlaceName } from '@/lib/weather/seaCondition'
 
-// 潜る点を、目印の港から見た方角と距離で言う（「与那国から南東へ 490 km の海」）。
+// 潜る点を、目印の港から見た方角で言う（「与那国からずっと南東の海」）。
 // 潜るのは港の沖ではなく、ずっと先の公海なので、「沖」とは言わない。
-// 方角は 8 方位、距離は 10 km 単位（大圏距離）
+// 方角は 8 方位。どの点も港から 370〜750 km 離れているので、距離は数字にせず「ずっと」と言う
 
 const DIRECTIONS = ['北', '北東', '東', '南東', '南', '南西', '西', '北西'] as const
 const EARTH_KM = 6371
@@ -21,15 +21,14 @@ export function bearingAndKm(from: { lat: number; lon: number }, to: { lat: numb
   return { bearingDeg, km }
 }
 
-/** 「与那国から」と「南東へ 490 km の海」。狭い画面では、このあいだでだけ折り返す */
+/** 「与那国から」と「ずっと南東の海」。狭い画面では、このあいだでだけ折り返す */
 export function seaPlaceParts(port: FathomPort, point: { lat: number; lon: number }): [string, string] {
-  const { bearingDeg, km } = bearingAndKm(port, point)
+  const { bearingDeg } = bearingAndKm(port, point)
   const direction = DIRECTIONS[Math.round(bearingDeg / 45) % 8]
-  const rounded = Math.max(10, Math.round(km / 10) * 10)
-  return [`${shortPlaceName(port.label)}から`, `${direction}へ ${rounded.toLocaleString('ja-JP')} km の海`]
+  return [`${shortPlaceName(port.label)}から`, `ずっと${direction}の海`]
 }
 
-/** 「与那国から南東へ 490 km の海」 */
+/** 「与那国からずっと南東の海」 */
 export function seaPlace(port: FathomPort, point: { lat: number; lon: number }): string {
   return seaPlaceParts(port, point).join('')
 }
