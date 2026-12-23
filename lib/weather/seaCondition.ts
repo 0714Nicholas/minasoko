@@ -23,9 +23,9 @@ export function weatherToSound(w: WeatherInput) {
 }
 
 export type SeaCondition = {
-  /** 「いまは吹雪です」の「吹雪」 */
+  /** 「いまは荒れています」の「荒れています」。入口・通知・ロック画面で、前に「いまは」を付けて使う */
   word: string
-  /** 海面の音がはっきり聞こえる天気か（雨・雪・風）。凪や曇りでは静か */
+  /** 海面の音がはっきり聞こえる天気か（雨・雪・風）。風のない日や曇りでは静か */
   audible: boolean
 }
 
@@ -36,16 +36,16 @@ export function seaCondition(w: WeatherInput): SeaCondition {
   const windy = k.wind >= 0.3       // 約 5.4 m/s 以上（白波が立ち始め、風の音がはっきりする）
   const calm = k.wind < 0.15        // 約 2.7 m/s 未満
 
-  if (k.snow >= 0.05) return { word: strongWind ? '吹雪' : '雪', audible: true }
+  if (k.snow >= 0.05) return { word: strongWind ? '吹雪いています' : '雪が降っています', audible: true }
   if (k.rain >= 0.05) {
-    if (strongWind) return { word: '嵐', audible: true }
-    return { word: k.rain >= 0.6 ? '強い雨' : '雨', audible: true }
+    if (strongWind) return { word: '嵐になっています', audible: true }
+    return { word: k.rain >= 0.6 ? '強い雨が降っています' : '雨が降っています', audible: true }
   }
-  if (strongWind) return { word: '荒れ模様', audible: true }
-  if (windy) return { word: '風が強め', audible: true }
-  if (k.overcast >= 0.7) return { word: '曇り空', audible: false }
-  if (calm && k.overcast <= 0.2) return { word: '凪', audible: false }
-  return { word: '穏やか', audible: false }
+  if (strongWind) return { word: '荒れています', audible: true }
+  if (windy) return { word: '風が吹いています', audible: true }
+  if (k.overcast >= 0.7) return { word: '曇っています', audible: false }
+  if (calm && k.overcast <= 0.2) return { word: '風がなく晴れています', audible: false }
+  return { word: '穏やかです', audible: false }
 }
 
 // 「北極圏 / スヴァールバル」→「スヴァールバル」

@@ -7,6 +7,7 @@ import { SurfaceControl } from '@/components/SurfaceControl'
 import { DeepSeaCanvas } from '@/components/scene/DeepSeaCanvas'
 import { DEFAULT_MASTER_VOLUME, useDeepSeaAudio } from '@/hooks/useDeepSeaAudio'
 import { useWeather } from '@/hooks/useWeather'
+import { moonWord as moonWordFor } from '@/lib/scene/moonWord'
 import { seaPlace, seaPlaceParts } from '@/lib/scene/seaPlace'
 import { seaCondition } from '@/lib/weather/seaCondition'
 import { sunPosition } from '@/lib/weather/sun'
@@ -180,7 +181,9 @@ const hudStyles = `
   @media (max-height: 500px) and (orientation: landscape) {
     .landing-stage { padding-top: 36px; }
     .landing-inner { flex-direction: row; justify-content: center; gap: 40px; max-width: 760px; }
-    .sea-landing { display: grid; grid-template-columns: 1fr minmax(150px, 34vw) 1fr; align-items: center; padding: 34px 16px 10px; }
+    .sea-landing { display: grid; grid-template-columns: minmax(286px, 1fr) minmax(20px, 34vw) minmax(200px, 1fr); align-items: center; padding: 34px 16px 10px; }
+    /* いちばん長い港の名前が、途中で折れないようにする */
+    .nightly { padding: 0; }
     .sea-landing .window-slot { height: 100%; margin: 0; }
     .sea-landing .landing-inner { flex-direction: column; padding: 0; }
 
@@ -208,12 +211,12 @@ function DataCredit() {
 }
 
 // 入口。画面いっぱいに、いま月が選んでいる海の海面を見せる。
-// ことばは 2 文と「潜る」だけ：どの海か、その海の天気と月（docs/ui-words.md）。人数は出さない
+// ことばは 3 行と「潜る」だけ：どの海か、その海の月の出、いまの天気（docs/rules-draft.md）。人数は出さない
 function EntranceStage({ sea, seaWord, moonWord, onDive, isLeaving }: {
   sea: OwnDive['sea']
   /** その海のいまの天気のことば。新しい天気を受け取るまでは null */
   seaWord: string | null
-  /** 「これから月が昇ります」「さっき月が昇りました」。分からないときは null */
+  /** 「もうすぐ月が昇ります」など（lib/scene/moonWord.ts）。分からないときは null */
   moonWord: string | null
   /** 押した「潜る」を渡す（「浮上する」を同じ高さに出すため） */
   onDive: (button: HTMLElement) => void
@@ -227,8 +230,8 @@ function EntranceStage({ sea, seaWord, moonWord, onDive, isLeaving }: {
         </div>
         {seaWord || moonWord ? (
           <div className="nightly-sub">
-            {seaWord ? <span className="phrase">いまは{seaWord}{moonWord ? 'で、' : 'です'}</span> : null}
-            {moonWord ? <span className="phrase">{moonWord}</span> : null}
+            {moonWord ? <div>{moonWord}</div> : null}
+            {seaWord ? <div>いまは{seaWord}</div> : null}
           </div>
         ) : null}
       </div>
@@ -294,13 +297,13 @@ export function FathomApp() {
   // 海が切り替わって新しい天気を受け取るまでは、前の海の天気を新しい海の名前で言わない
   const seaWord = loading || !seaNow ? null : seaNow.word
 
-  // その海の、月の出。入口で「これから月が昇ります」「さっき月が昇りました」と言う
+  // その海の、月の出。入口で「もうすぐ月が昇ります」「月が昇ったばかりです」などと言う
   const moonriseOffsetMin = sea.moonriseOffsetMin
   const minuteNow = Math.floor(Date.now() / 60_000) * 60_000
   const moonriseInMin = moonriseOffsetMin == null ? null : moonriseOffsetMin - (minuteNow - dive.chosenAt) / 60_000
-  // 長く潜って戻ってきたときは、もう「さっき」ではないので、月のことは言わない
+  // 長く潜って戻ってきたときは、もう「少し前」ではないので、月のことは言わない
   const moonWord = moonriseInMin == null || (dive.surfacedAt != null && moonriseInMin < -60) ? null
-    : moonriseInMin >= 0 ? 'これから月が昇ります' : 'さっき月が昇りました'
+    : moonWordFor(moonriseInMin)
 
   // 窓と光に使う、その海の空。1 分ごとに計算し直せば十分
   const sun = data ? sunPosition(minuteNow, data.coord.lat, data.coord.lon) : null
@@ -467,7 +470,7 @@ export function FathomApp() {
   const currentPortName = sea.port.name
   const currentPortLabel = sea.port.label
 
-  // ロック画面に、いま潜っている海と、その海の様子を出す（「小笠原諸島から西へ 620 km の海（いまは穏やか）」）。
+  // ロック画面に、いま潜っている海と、その海の様子を出す（「小笠原諸島からずっと西の海（いまは穏やかです）」）。
   // 海を切り替えた直後は、新しい天気が届くまで海の名前だけにする（前の海の天気を出さない）。数字は出さない
   const nowPlayingPlace = currentPortLabel ? seaPlace(sea.port, sea.point) : SITE_NAME
   const nowPlayingTitle = seaWord ? `${nowPlayingPlace}（いまは${seaWord}）` : nowPlayingPlace
