@@ -130,7 +130,7 @@ export function usePushReminder({ seed, onEnabled, onDisabled }: {
       await onEnabled?.()
     } catch (err) {
       console.warn('[Minasoko] reminder setup failed:', err)
-      setMessage('通知を設定できませんでした。時間をおいて、もう一度試してください。')
+      setMessage('通知を設定できませんでした。時間をおいてもう一度試してください。')
     } finally {
       setBusy(false)
     }
@@ -171,10 +171,10 @@ export function usePushReminder({ seed, onEnabled, onDisabled }: {
         body: JSON.stringify({ endpoint: subscription.endpoint }),
       })
       setMessage(res.ok
-        ? 'テスト通知を送りました。届かなければ、端末の通知設定を確かめてください。'
-        : '送れませんでした。もう一度「知らせる」を押してから試してください。')
+        ? 'テスト通知を送りました。届かないときは端末の通知設定を確認してください。'
+        : '送れませんでした。もう一度「通知する」を押してから試してください。')
     } catch {
-      setMessage('送れませんでした。もう一度「知らせる」を押してから試してください。')
+      setMessage('送れませんでした。もう一度「通知する」を押してから試してください。')
     } finally {
       setBusy(false)
     }

@@ -20,10 +20,8 @@ import { SITE_NAME } from '@/lib/site'
 import { setNowPlaying } from '@/lib/audio/backgroundPlayback'
 import { useOwnDive, type OwnDive } from '@/hooks/useOwnDive'
 import { useDiveLog } from '@/hooks/useDiveLog'
-import { useDiveNotifications, type NotificationState } from '@/hooks/useDiveNotifications'
-import { useOpenedFromPush, usePushReminder } from '@/hooks/usePushReminder'
-import { ReminderControl } from '@/components/ReminderControl'
-import { PUSH_PUBLIC_KEY } from '@/lib/push/shared'
+import { useDiveNotifications } from '@/hooks/useDiveNotifications'
+import { useOpenedFromPush } from '@/hooks/usePushReminder'
 import { useSelfSeed } from '@/hooks/useSelfSeed'
 
 // 海底のことばは、着いてから 5 分で消える。そのあとは、浮上するまで何も出さない
@@ -112,7 +110,6 @@ const hudStyles = `
   /* 入口の文字ボタン。雰囲気は保ちつつ、暗い背景で十分に読める濃さにする。
      .hud-btn は潜航中の画面でも使うので、そちらの色は変えない */
   .landing-link { color: rgba(255, 255, 255, 0.72); text-shadow: 0 0 6px rgba(2, 5, 10, 0.9); }
-  .landing-link-quiet { color: rgba(255, 255, 255, 0.58); text-shadow: 0 0 6px rgba(2, 5, 10, 0.9); }
 
   /* 入口：今夜の約束 → いまの海の窓 → 潜る、の順に縦へ並べる */
   .sea-landing { padding: 64px 0 max(20px, env(safe-area-inset-bottom)); }
@@ -131,8 +128,6 @@ const hudStyles = `
   .landing-links { display: flex; justify-content: center; flex-wrap: wrap; column-gap: 22px; }
   .data-credit { margin: 12px 0 0; font-size: 10px; letter-spacing: 0.04em; color: rgba(255, 255, 255, 0.58); text-shadow: 0 0 6px rgba(2, 5, 10, 0.9); }
   .data-credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
-  /* 狭い画面では、出典ごとに行を分ける（途中で折り返さない） */
-  .data-credit span { white-space: nowrap; }
   /* 入口の画面では、ボタンを下にずらさず文章の流れの中に置く（ずらすと下のボタンに重なる） */
   .descend-beacon.in-flow { transform: none; }
   .descend-beacon.in-flow:hover { transform: translateY(-1px); }
@@ -146,18 +141,6 @@ const hudStyles = `
   }
   .surface-panel.is-lower { top: 42%; }
   .surface-panel-text { font-size: 15px; line-height: 2.6; text-wrap: balance; }
-
-  /* 毎日の潜航通知の設定 */
-  .reminder { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-  .reminder .hud-btn { text-transform: none; letter-spacing: 0.1em; font-size: 11px; }
-  .reminder .reminder-sub { font-size: 10px; }
-  .reminder-picker { display: flex; align-items: center; justify-content: center; gap: 6px; }
-  .reminder-picker .hud-btn { min-width: 32px; min-height: 32px; font-size: 14px; }
-  .reminder-time { font-family: 'Shippori Mincho', "Noto Serif JP", serif; font-size: 15px; letter-spacing: 0.1em; color: rgba(255, 255, 255, 0.85); }
-  .reminder-status { font-size: 11px; letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.85); }
-  .reminder-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-  .reminder-note { font-size: 10px; opacity: 0.62; letter-spacing: 0.08em; text-align: center; line-height: 1.8; }
-  .reminder-message { font-size: 10px; opacity: 0.7; letter-spacing: 0.06em; text-align: center; max-width: 280px; line-height: 1.7; }
 
   @media (max-width: 768px) {
     .fathom-logo { font-size: 14px; top: 16px; }
@@ -214,33 +197,13 @@ function SeaPlaceText({ parts, after = '' }: { parts: [string, string], after?: 
   return <><span className="phrase">{parts[0]}</span><span className="phrase">{parts[1]}{after}</span></>
 }
 
-// データの出典（それぞれの利用条件で、見える場所に出すことが求められている）
+// 天気の出典（OpenWeather の条件で、アプリの見える所に、この文で出すことが求められている）。
+// ほかのデータの出典は、決まりのページ（/rules#data）にまとめて書く
 function DataCredit() {
   return (
-        <p className="data-credit">
-          {/* 天気の出典（OpenWeather の利用条件で、見える場所に出すことが求められている） */}
-          <span>
-            Weather data © <a href="https://openweathermap.org/" target="_blank" rel="noopener noreferrer">OpenWeather</a>
-            {' · '}
-            <a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener noreferrer">ODbL</a>
-          </span>
-          {/* 海底の出典（GEBCO の利用条件で、出典を示すことが求められている） */}
-          {' · '}
-          <span>Seabed: <a href="https://www.gebco.net/" target="_blank" rel="noopener noreferrer">GEBCO 2026 Grid</a></span>
-          {/* 公海の範囲の出典（CC BY 4.0 の条件で、出典と利用条件を示す） */}
-          {' · '}
-          <span>
-            High seas: <a href="https://www.marineregions.org/" target="_blank" rel="noopener noreferrer">Marine Regions</a>
-            {' '}
-            (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>)
-          </span>
-          {/* 海の色の出典（ESA Ocean Colour CCI） */}
-          {' · '}
-          <span>Ocean colour: <a href="https://climate.esa.int/en/projects/ocean-colour/" target="_blank" rel="noopener noreferrer">ESA OC-CCI v6.0</a></span>
-          {/* 月の表面の明るさの出典（NASA SVS、LRO のカメラ） */}
-          {' · '}
-          <span>Moon: <a href="https://svs.gsfc.nasa.gov/4720" target="_blank" rel="noopener noreferrer">NASA SVS / LROC</a></span>
-        </p>
+    <p className="data-credit">
+      Weather data provided by <a href="https://openweathermap.org/" target="_blank" rel="noopener noreferrer">OpenWeather</a>
+    </p>
   )
 }
 
@@ -250,7 +213,7 @@ function EntranceStage({ sea, seaWord, moonWord, onDive, isLeaving }: {
   sea: OwnDive['sea']
   /** その海のいまの天気のことば。新しい天気を受け取るまでは null */
   seaWord: string | null
-  /** 「月が昇る。」「月が昇ったところ。」。分からないときは null */
+  /** 「これから月が昇ります」「さっき月が昇りました」。分からないときは null */
   moonWord: string | null
   /** 押した「潜る」を渡す（「浮上する」を同じ高さに出すため） */
   onDive: (button: HTMLElement) => void
@@ -260,11 +223,11 @@ function EntranceStage({ sea, seaWord, moonWord, onDive, isLeaving }: {
     <div aria-hidden={isLeaving} className="landing-stage sea-landing" style={{ opacity: isLeaving ? 0 : 1 }}>
       <div className="nightly font-mincho">
         <div className="nightly-title">
-          <span className="phrase">いま、</span><SeaPlaceText parts={seaPlaceParts(sea.port, sea.point)} after="。" />
+          <SeaPlaceText parts={seaPlaceParts(sea.port, sea.point)} />
         </div>
         {seaWord || moonWord ? (
           <div className="nightly-sub">
-            {seaWord ? <span className="phrase">いま{seaWord}。</span> : null}
+            {seaWord ? <span className="phrase">いまは{seaWord}{moonWord ? 'で、' : 'です'}</span> : null}
             {moonWord ? <span className="phrase">{moonWord}</span> : null}
           </div>
         ) : null}
@@ -284,32 +247,11 @@ function EntranceStage({ sea, seaWord, moonWord, onDive, isLeaving }: {
         </button>
         <div className="landing-links">
           <a className="hud-btn landing-link" href="/rules"><span className="font-mincho">決まり</span></a>
+          <a className="hud-btn landing-link" href="/rules#data"><span className="font-mincho">データの出典</span></a>
         </div>
         <DataCredit />
       </div>
     </div>
-  )
-}
-
-function NotifyToggle({ state, onEnable, onDisable }: {
-  state: NotificationState
-  onEnable: () => void
-  onDisable: () => void
-}) {
-  // 通知を断られている人には、何も出さない（ここからは設定を変えられないので、知らせても雑音になる）
-  if (state === 'unsupported' || state === 'blocked') return null
-  return (
-    <button
-      type="button"
-      className={`hud-btn ${state === 'on' ? 'landing-link' : 'landing-link-quiet'}`}
-      onClick={state === 'on' ? onDisable : onEnable}
-      aria-pressed={state === 'on'}
-      style={{ textTransform: 'none', letterSpacing: '0.1em', fontSize: 11 }}
-    >
-      <span className="font-mincho">
-        {state === 'on' ? '[ 着底の通知：オン ]' : '[ 海底に着いたら知らせる ]'}
-      </span>
-    </button>
   )
 }
 
@@ -352,13 +294,13 @@ export function FathomApp() {
   // 海が切り替わって新しい天気を受け取るまでは、前の海の天気を新しい海の名前で言わない
   const seaWord = loading || !seaNow ? null : seaNow.word
 
-  // その海の、月の出。入口で「月が昇る。」「月が昇ったところ。」と言う
+  // その海の、月の出。入口で「これから月が昇ります」「さっき月が昇りました」と言う
   const moonriseOffsetMin = sea.moonriseOffsetMin
   const minuteNow = Math.floor(Date.now() / 60_000) * 60_000
   const moonriseInMin = moonriseOffsetMin == null ? null : moonriseOffsetMin - (minuteNow - dive.chosenAt) / 60_000
-  // 長く潜って戻ってきたときは、もう「昇ったところ」ではないので、月のことは言わない
+  // 長く潜って戻ってきたときは、もう「さっき」ではないので、月のことは言わない
   const moonWord = moonriseInMin == null || (dive.surfacedAt != null && moonriseInMin < -60) ? null
-    : moonriseInMin >= 0 ? '月が昇る。' : '月が昇ったところ。'
+    : moonriseInMin >= 0 ? 'これから月が昇ります' : 'さっき月が昇りました'
 
   // 窓と光に使う、その海の空。1 分ごとに計算し直せば十分
   const sun = data ? sunPosition(minuteNow, data.coord.lat, data.coord.lon) : null
@@ -523,10 +465,10 @@ export function FathomApp() {
   const currentPortName = sea.port.name
   const currentPortLabel = sea.port.label
 
-  // ロック画面に、いま潜っている海と、その海の様子を出す（「小笠原諸島から西へ 620 km の海 — いま穏やか」）。
+  // ロック画面に、いま潜っている海と、その海の様子を出す（「小笠原諸島から西へ 620 km の海（いまは穏やか）」）。
   // 海を切り替えた直後は、新しい天気が届くまで海の名前だけにする（前の海の天気を出さない）。数字は出さない
   const nowPlayingPlace = currentPortLabel ? seaPlace(sea.port, sea.point) : SITE_NAME
-  const nowPlayingTitle = seaWord ? `${nowPlayingPlace} — いま${seaWord}` : nowPlayingPlace
+  const nowPlayingTitle = seaWord ? `${nowPlayingPlace}（いまは${seaWord}）` : nowPlayingPlace
   const nowPlayingAlbum = onSeabed ? '海底' : '潜航'
   useEffect(() => {
     if (audio.running) setNowPlaying({ title: nowPlayingTitle, album: nowPlayingAlbum })
@@ -546,18 +488,8 @@ export function FathomApp() {
   })
 
   // タブが裏にあるとき用の通知。海底に着いたことだけを知らせる（数字は出さない）
-  const notifications = useDiveNotifications()
-  const { notify } = notifications
-  // 毎日の潜航通知。オンにすると、タブが裏にあるときの通知も一緒にオンになる
-  const reminder = usePushReminder({ seed: selfId, onEnabled: notifications.enable, onDisabled: notifications.disable })
-  // 通知の時刻を選ぶところの初期値（その人の時計で 22:00。ほかの時刻にも変えられる）
-  const reminderSuggestion = 22 * 60
-  // 鍵が未設定のあいだは、今までのタブ内の通知だけを出す
-  const notifyToggle = PUSH_PUBLIC_KEY ? (
-    <ReminderControl reminder={reminder} suggestedMinute={reminderSuggestion} />
-  ) : (
-    <NotifyToggle state={notifications.state} onEnable={() => void notifications.enable()} onDisable={notifications.disable} />
-  )
+  // 知らせの設定は、決まりのページにある（components/ReminderSettings.tsx）
+  const { notify } = useDiveNotifications()
   useEffect(() => {
     if (onSeabed) void notify('海底に着きました', nowPlayingPlace)
     // 着いたときに 1 回だけ。海は、潜っているあいだ替わらない
@@ -599,7 +531,7 @@ export function FathomApp() {
     return (
        <main className="scene-root" style={{ background: '#02050a' }}>
          <div className="font-mincho" style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', color: 'rgba(255,255,255,0.4)', fontSize: 12, letterSpacing: '0.1em' }}>
-           海とつないでいます
+           読み込み中
          </div>
        </main>
     )
@@ -678,9 +610,8 @@ export function FathomApp() {
             }}
           >
             <p className="font-mincho surface-panel-text" style={{ color: 'rgba(255, 255, 255,0.85)' }}>
-              しばらく、何もしなくていい時間です。
+              しばらく何もしなくていい時間です
             </p>
-            <div style={{ pointerEvents: 'auto', display: 'inline-block', marginTop: 20 }}>{notifyToggle}</div>
           </div>
         ) : null}
 

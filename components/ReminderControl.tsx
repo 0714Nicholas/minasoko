@@ -28,8 +28,8 @@ export function ReminderControl({ reminder, suggestedMinute }: {
 
   if (reminder.state === 'needs-install') {
     return (
-      <div className="font-mincho reminder-note">
-        ホーム画面に追加すると、毎晩 {formatRemindMinute(suggestedMinute)} に、その時の海を通知で受け取れます<br />
+      <div className="reminder-note">
+        ホーム画面に追加すると毎日 {formatRemindMinute(suggestedMinute)} に通知を受け取れます<br />
         （共有 →「ホーム画面に追加」）
       </div>
     )
@@ -38,24 +38,24 @@ export function ReminderControl({ reminder, suggestedMinute }: {
   // 通知を断られている人には、何も出さない（ここからは設定を変えられないので、知らせても雑音になる）
   if (reminder.state === 'blocked') return null
 
-  const message = reminder.message ? <div className="font-mincho reminder-message">{reminder.message}</div> : null
+  const message = reminder.message ? <div className="reminder-message">{reminder.message}</div> : null
 
   if (reminder.state === 'on' && reminder.settings && !editing) {
     const days = reminder.settings.weekdaysOnly ? '平日' : '毎日'
     return (
       <div className="reminder">
-        <div className="font-mincho reminder-status">
-          {days} {formatRemindMinute(reminder.settings.remindMinute)} に、その時の海を知らせます
+        <div className="reminder-status">
+          {days} {formatRemindMinute(reminder.settings.remindMinute)} に行き先の海を通知します
         </div>
         <div className="reminder-actions">
-          <button type="button" className="hud-btn landing-link-quiet" disabled={reminder.busy} onClick={() => setEditing(true)}>
-            <span className="font-mincho">[ 変える ]</span>
+          <button type="button" className="reminder-button" disabled={reminder.busy} onClick={() => setEditing(true)}>
+            変える
           </button>
-          <button type="button" className="hud-btn landing-link-quiet" disabled={reminder.busy} onClick={() => void reminder.sendTest()}>
-            <span className="font-mincho">[ 試しに送る ]</span>
+          <button type="button" className="reminder-button" disabled={reminder.busy} onClick={() => void reminder.sendTest()}>
+            試しに送る
           </button>
-          <button type="button" className="hud-btn landing-link-quiet" disabled={reminder.busy} onClick={() => void reminder.disable()}>
-            <span className="font-mincho">[ 止める ]</span>
+          <button type="button" className="reminder-button" disabled={reminder.busy} onClick={() => void reminder.disable()}>
+            止める
           </button>
         </div>
         {message}
@@ -70,37 +70,37 @@ export function ReminderControl({ reminder, suggestedMinute }: {
     <div className="reminder">
       {editing ? (
         <div className="reminder-picker">
-          <button type="button" className="hud-btn landing-link" aria-label="30分早くする" onClick={() => step(-30)}>‹</button>
+          <button type="button" className="reminder-button" aria-label="30分早くする" onClick={() => step(-30)}>‹</button>
           <span className="reminder-time">{formatRemindMinute(minute)}</span>
-          <button type="button" className="hud-btn landing-link" aria-label="30分遅くする" onClick={() => step(30)}>›</button>
+          <button type="button" className="reminder-button" aria-label="30分遅くする" onClick={() => step(30)}>›</button>
           <button
             type="button"
-            className="hud-btn landing-link-quiet"
+            className="reminder-button"
             aria-pressed={weekdaysOnly}
             onClick={() => setWeekdaysOnly((value) => !value)}
           >
-            <span className="font-mincho">[ {days} ]</span>
+            {days}
           </button>
         </div>
       ) : null}
       <button
         type="button"
-        className={`hud-btn ${editing ? 'landing-link' : 'landing-link-quiet'}`}
+        className="reminder-button"
         disabled={reminder.busy}
         onClick={async () => {
           await reminder.save({ remindMinute: minute, weekdaysOnly })
           setEditing(false)
         }}
       >
-        <span className="font-mincho">[ {days} {formatRemindMinute(minute)} に、その時の海を知らせる ]</span>
+        {days} {formatRemindMinute(minute)} に通知する
       </button>
       <button
         type="button"
-        className="hud-btn landing-link-quiet reminder-sub"
+        className="reminder-button"
         disabled={reminder.busy}
         onClick={() => setEditing((value) => !value)}
       >
-        <span className="font-mincho">{editing ? 'やめる' : '時刻を変える'}</span>
+        {editing ? 'やめる' : '時刻を変える'}
       </button>
       {message}
     </div>

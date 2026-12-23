@@ -7,8 +7,6 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? 'https://minasoko.v
 export const SITE_NAME = 'Minasoko'
 
 // タイマーとは名乗らない。潜る海は月が選び、使う人が決めるのは、いつ潜り、いつ浮上するかだけ
-export const SITE_TITLE = 'Minasoko（みなそこ）— 月が選ぶ、世界の果ての海へ潜る'
+export const SITE_TITLE = 'Minasoko（みなそこ）｜本当の海に潜るアプリ'
 
-export const SITE_TAGLINE = '世界の果ての「いま」の天気が、深海の景色と音を変える。'
-
-export const SITE_DESCRIPTION = `世界の果て${PORTS.length}の海のうち、いま月が昇る海へ、1秒に3 mで本当の海底まで潜る。いつ開いても水面から始まり、海底には好きなだけ居られる。天気・海の色・海底は本当のデータ。深海の音はすべてブラウザで生成。登録不要。`
+export const SITE_DESCRIPTION = `世界${PORTS.length}か所の海のうち、月が昇るころの海に潜ります。実際の海底まで沈んで好きなだけ居られます。天気と海の色と深さには実際のデータを使っています。登録は不要です。`
