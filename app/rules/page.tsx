@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { CurrentPoint } from '@/components/CurrentPoint'
 import { ReminderSettings } from '@/components/ReminderSettings'
 import { readDoc, renderRules, rulesStyles } from '@/components/RulesText'
 
@@ -12,12 +13,17 @@ export const metadata: Metadata = {
 }
 
 export default function RulesPage() {
+  const [creditsTitle, ...credits] = renderRules(readDoc('credits.md'))
   return (
     <main className="rules-page font-mincho">
       <a className="rules-back" href="/">← みなそこ</a>
       {renderRules(readDoc('rules.md'))}
       <ReminderSettings />
-      <section id="data" className="rules-credits">{renderRules(readDoc('credits.md'))}</section>
+      <section id="data" className="rules-credits">
+        {creditsTitle}
+        <CurrentPoint />
+        {credits}
+      </section>
       <p className="rules-more"><a href="/rules/full">くわしい開発メモ（長いです）</a></p>
       <style>{rulesStyles}</style>
     </main>

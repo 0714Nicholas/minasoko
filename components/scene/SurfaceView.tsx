@@ -6,6 +6,7 @@ import * as THREE from 'three'
 import { computeSky, SKY_COLUMNS, SKY_ROWS } from '@/lib/scene/sky'
 import type { DeepSeaCanvasProps } from './DeepSeaCanvas'
 import { RISE_LOOK_UP, LOOK_DOWN, underwaterPitch } from '@/lib/scene/gaze'
+import { advanceFalling, createFalling, FALLING_GLSL, rainFallSpeed, SNOW_FALL_SPEED } from '@/lib/scene/falling'
 import { createOceanField } from '@/lib/scene/oceanField'
 import { heightHere, seaFromWind, WAVE_SETS } from '@/lib/scene/oceanWaves'
 
@@ -152,6 +153,7 @@ const fragmentShader = `
     return mix(c, vec3(lum) * 0.85, smoothstep(0.45, 1.0, uClouds) * 0.78);
   }
 
+  ${FALLING_GLSL}
   vec3 lin(vec3 c) { return pow(max(c, 0.0), vec3(2.2)); }
 
   // 海面に映る空。d は光が来る向き。厚い雲があれば、雲の明るさに寄る
@@ -215,7 +217,7 @@ const fragmentShader = `
     vec2 drift = vec2(q.x - uTime * 0.4, q.y);
     if (streaky > 0.0) streaky *= smoothstep(0.45, 0.75, noise(drift * vec2(0.03, 0.09) + 31.0));
     if (foam > 0.02 || streaky > 0.01) {
-      vec2 bend = q + (vec2(noise(q * 0.7), noise(q * 0.7 + 19.0)) - 0.5) * 1.6;
+      vec2 bend = q + (vec2(noise(q * 0.7), noise(q * 0.7 + 19.0)) - 0.5) * 0.7;
       float lace = noise(bend * vec2(0.45, 1.3)) * 0.35 + (1.0 - abs(noise(bend * vec2(1.3, 3.1) + 7.0) * 2.0 - 1.0)) * 0.28 + noise(bend * vec2(4.0, 7.0) + 3.0) * 0.22 + noise(bend * vec2(15.0, 21.0) + 5.0) * 0.15;
       // 近くでは、泡の細かい粒と穴が見える
       if (width < 0.10) lace += ((noise(q * 34.0) - 0.5) * 0.22 + (noise(q * 83.0) - 0.5) * 0.16) * (1.0 - smoothstep(0.02, 0.10, width));
@@ -273,31 +275,16 @@ const fragmentShader = `
     float veilA = veil * exp(-abs(y) * mix(12.0, 4.0, uFog)) * 0.92;
     col = mix(col, haze * 0.96, veilA);
 
-    // 雨：風で斜めに流れる細い筋
+    // 降る雨と雪（lib/scene/falling.ts）。落ちる速さと風から決まる向きへ流れる
     if (uRain > 0.01) {
-      for (int i = 0; i < 2; i++) {
-        float k = float(i);
-        vec2 q = vec2(p.x - p.y * uWindDir.x * (0.06 + uWind * 0.40), p.y) * vec2(60.0 + k * 30.0, 5.0 + k * 2.0);
-        q.y += uTime * (3.4 + k) + hash(vec2(floor(q.x), k)) * 9.0;
-        float drop = step(1.0 - uRain * 0.55, hash(floor(q) + k * 17.0));
-        vec2 f = fract(q);
-        float streak = drop * smoothstep(0.5, 0.0, abs(f.x - 0.5) * 2.6) * f.y * (1.0 - f.y) * 4.0;
-        col += streak * (0.03 + 0.06 * day);
-        flakes += streak * 0.15;
-      }
+      float streak = rainAt(dir);
+      col += streak * (0.03 + 0.06 * day);
+      flakes += streak * 0.15;
     }
-    // 雪：奥行きの違う 3 層
     if (uSnow > 0.01) {
-      for (int i = 0; i < 3; i++) {
-        float k = float(i);
-        vec2 q = p * (16.0 + k * 10.0);
-        q += vec2(-uTime * (0.15 + uWind * 2.0) * uWindDir.x + sin(uTime * 0.5 + q.y) * 0.25, uTime * (0.55 + k * 0.15));
-        vec2 id = floor(q);
-        vec2 f = fract(q) - 0.5 - (vec2(hash(id), hash(id + 5.0)) - 0.5) * 0.55;
-        float flake = smoothstep(0.17, 0.02, length(f)) * step(1.0 - 0.2 - uSnow * 0.55, hash(id + k * 11.0));
-        col += flake * (0.34 - k * 0.07) * (0.25 + 0.75 * day);
-        flakes += flake;
-      }
+      float flake = snowAt(dir);
+      col += flake * 0.27 * (0.25 + 0.75 * day);
+      flakes += flake;
     }
 
     // 天気が届くまでは、霧のなかの静かな海。届いたら、ゆっくり晴れていく
@@ -470,6 +457,8 @@ export function SurfaceView({
       uSquash: { value: new THREE.Vector2(1, 1) },
       uMoonMap: { value: BLANK as THREE.Texture },
       uSlopeVar: { value: new THREE.Vector3() },
+      uRainFrame: { value: new THREE.Matrix3() }, uRainRun: { value: new THREE.Vector3() }, uRainCell: { value: new THREE.Vector3(1, 1, 1) },
+      uSnowFrame: { value: new THREE.Matrix3() }, uSnowRun: { value: new THREE.Vector3() }, uSnowCell: { value: new THREE.Vector3(1, 1, 1) },
       uChop: { value: new THREE.Vector2(1, 1) },
       uCrestAt: { value: new THREE.Vector2(1, 0) },
       uLong: { value: null }, uMiddle: { value: null }, uShort: { value: null },
@@ -488,6 +477,8 @@ export function SurfaceView({
   useEffect(() => () => field.dispose(), [field])
   const sea = useRef({ wind: -1, state: seaFromWind(0) })
   const seaClock = useRef(Math.random() * 3600)   // 開くたびに、ちがう波から始まる
+  const rainFall = useRef({ ...createFalling(), speed: rainFallSpeed(rainAmount) })
+  const snowFall = useRef(createFalling())
   const calmView = useRef(false)
   useEffect(() => { calmView.current = window.matchMedia('(prefers-reduced-motion: reduce)').matches }, [])
 
@@ -591,6 +582,14 @@ export function SurfaceView({
     if (Math.abs(wind - sea.current.state.wind) > 0.01 || sea.current.wind < 0) sea.current.state = seaFromWind(wind)
     sea.current.wind = wind
     const waves = sea.current.state
+    // 雨と雪は、波と同じ風で流れる
+    const rainNow = rainFall.current, snowNow = snowFall.current
+    if (rainAmount > 0) rainNow.speed += (rainFallSpeed(rainAmount) - rainNow.speed) * Math.min(1, delta * 0.3)
+    const pace = calmView.current ? 0.4 : 1
+    advanceFalling(rainNow, 'rain', rainNow.speed, dir.x * wind, dir.y * wind, delta, pace)
+    advanceFalling(snowNow, 'snow', SNOW_FALL_SPEED, dir.x * wind, dir.y * wind, delta, pace)
+    u.uRainFrame.value = rainNow.frame; u.uRainRun.value = rainNow.run; u.uRainCell.value = rainNow.cell
+    u.uSnowFrame.value = snowNow.frame; u.uSnowRun.value = snowNow.run; u.uSnowCell.value = snowNow.cell
     const rough = Math.hypot(waves.height[0], waves.height[1])
     // 目は、いつも足もとの海面から 2 m。波に浮いて、ゆっくり上下する。谷では、まわりの波が水平線より高く見える。
     // 体の傾きは入れない（酔わないように。作り手が決めた）。動きを減らす設定の人には、上下をほとんど止め、高い所から見せる

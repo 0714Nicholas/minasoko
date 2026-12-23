@@ -76,8 +76,9 @@ export function createOceanField(): OceanField {
           ;[middle, middleBefore] = [middleBefore, middle]
           u.uBefore.value = middleBefore.texture
           u.uKeep.value = Math.exp(-delta / FOAM_SECONDS)
-          // 風が強いほど、低い波でも砕ける。約 5 m/s から立ち始める
-          u.uCrest.value = sea.height[1] * (3.7 - Math.log(sea.wind))
+          // 風が強いほど、低い波でも砕ける。約 5 m/s から立ち始める。
+          // 海面をおおう割合が、実測の式（Monahan と O'Muircheartaigh, 1980）に近くなるように決めた
+          u.uCrest.value = sea.height[1] * Math.max(0.3, 3.5 - 0.142 * sea.wind)
           u.uSpan.value = sea.height[1] * 0.5
           u.uFoamOn.value = Math.max(1e-4, Math.min(1, (sea.wind - 4.5) / 3))
         }

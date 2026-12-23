@@ -9,6 +9,7 @@ import { DEFAULT_MASTER_VOLUME, useDeepSeaAudio } from '@/hooks/useDeepSeaAudio'
 import { useWeather } from '@/hooks/useWeather'
 import { moonWord as moonWordFor } from '@/lib/scene/moonWord'
 import { seaPlace, seaPlaceParts } from '@/lib/scene/seaPlace'
+import { rememberShownSea } from '@/lib/scene/shownSea'
 import { seaCondition } from '@/lib/weather/seaCondition'
 import { sunPosition } from '@/lib/weather/sun'
 import { moonState } from '@/lib/weather/moon'
@@ -212,8 +213,10 @@ function DataCredit() {
 
 // 入口。画面いっぱいに、いま月が選んでいる海の海面を見せる。
 // ことばは 3 行と「潜る」だけ：どの海か、その海の月の出、いまの天気（docs/rules-draft.md）。人数は出さない
-function EntranceStage({ sea, seaWord, moonWord, onDive, isLeaving }: {
+function EntranceStage({ sea, chosenAt, seaWord, moonWord, onDive, isLeaving }: {
   sea: OwnDive['sea']
+  /** その海を選んだ時刻。「データの出典」に、同じ海の緯度と経度を出すために渡す */
+  chosenAt: number
   /** その海のいまの天気のことば。新しい天気を受け取るまでは null */
   seaWord: string | null
   /** 「もうすぐ月が昇ります」など（lib/scene/moonWord.ts）。分からないときは null */
@@ -249,8 +252,8 @@ function EntranceStage({ sea, seaWord, moonWord, onDive, isLeaving }: {
           <span className="descend-word font-mincho">潜る</span>
         </button>
         <div className="landing-links">
-          <a className="hud-btn landing-link" href="/rules"><span className="font-mincho">決まり</span></a>
-          <a className="hud-btn landing-link" href="/rules#data"><span className="font-mincho">データの出典</span></a>
+          <a className="hud-btn landing-link" href="/rules" onClick={() => rememberShownSea(chosenAt)}><span className="font-mincho">決まり</span></a>
+          <a className="hud-btn landing-link" href="/rules#data" onClick={() => rememberShownSea(chosenAt)}><span className="font-mincho">データの出典</span></a>
         </div>
         <DataCredit />
       </div>
@@ -596,6 +599,7 @@ export function FathomApp() {
       {beaconMounted ? (
         <EntranceStage
           sea={sea}
+          chosenAt={dive.chosenAt}
           seaWord={seaWord}
           moonWord={moonWord}
           onDive={handleDive}
