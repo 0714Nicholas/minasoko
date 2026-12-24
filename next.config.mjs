@@ -13,6 +13,8 @@ const nextConfig = {
           ],
         },
         { source: '/fonts/:path*', headers: longCache },
+        // 音を替えるときは、フォルダの番号を上げる（lib/audio/passageSound.ts）
+        { source: '/audio/passage-1/:path*', headers: longCache },
       ]
     },
   }

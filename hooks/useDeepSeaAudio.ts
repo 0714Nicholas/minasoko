@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { pauseBackgroundPlayback, restoreBackgroundPlayback, startBackgroundPlayback } from '@/lib/audio/backgroundPlayback'
 import { weatherToSound } from '@/lib/weather/seaCondition'
 import { warmSpacePanner, createSpacePanner, glide, placeAt, surfaceHeight } from '@/lib/audio/space'
+import { diveSound, loadPassageClips, passageReady, riseSound, type PassageParts } from '@/lib/audio/passageSound'
 import { pinkNoiseBuffer, prepareNoise, reverbBuffer } from '@/lib/audio/preparedNoise'
 import { chordAt, midiToHz, seaKey } from '@/lib/audio/harmony'
 import { emitSeaEvent } from '@/lib/scene/seaEvents'
@@ -118,6 +119,10 @@ function fadeLevel(fade: { from: number, to: number } | null, at: number): numbe
   if (!fade) return 1
   return Math.max(0, Math.min(1, (fade.to - at) / (fade.to - fade.from)))
 }
+
+// 映像の時刻（performance.now と同じ時計）を、音の時計に直す。耳に届くまでの遅れのぶん、早く鳴らす
+const audioTimeOf = (ctx: AudioContext, at: number) =>
+  ctx.currentTime + (at - performance.now()) / 1000 - Math.min(0.25, ctx.outputLatency || ctx.baseLatency || 0)
 
 export function useDeepSeaAudio(opts: {
   enabled: boolean,
@@ -247,8 +252,17 @@ export function useDeepSeaAudio(opts: {
   const tonicHzRef = useRef(110)
   const dropBufferRef = useRef<AudioBuffer | null>(null)
 
+  // ピンクノイズの大きさ。水の上にいるあいだは小さくする
+  const bedRef = useRef<AudioParam | null>(null)
+  // 風・雨・雪の大きさ。水に入った直後だけ小さくする
+  const airRef = useRef<AudioParam | null>(null)
+  // この潜航で、録音から作った水の音を使っているか（まだ読み込めていないときは、前からの合成の音を使う）
+  const recordedRef = useRef(false)
+
   // 押した瞬間に画面が止まらないように、音のもとを先に少しずつ作っておく
   useEffect(() => prepareNoise(), [])
+  // 水に入るときと水面に出るときの音も、先に読み込んでおく
+  useEffect(() => (plain ? loadPassageClips() : undefined), [plain])
 
   const initAudio = useCallback(() => {
     if (ctxRef.current) return
@@ -383,7 +397,9 @@ export function useDeepSeaAudio(opts: {
 
     noiseSrc.connect(noiseFilter)
     noiseFilter.connect(noiseGain)
-    noiseGain.connect(master)
+    const bed = ctx.createGain()
+    noiseGain.connect(bed).connect(master)
+    bedRef.current = bed.gain
 
     // --- Descent Rush ---
     const descentSrc: AudioNode = spatial ? wideNoise([11.4, 26.3, 3.3, 13.1]) : loopSource(noiseBuffer, 11.4)
@@ -428,7 +444,9 @@ export function useDeepSeaAudio(opts: {
     const weatherReverbSend = ctx.createGain()
     weatherReverbSend.gain.value = 0.25
     weatherBus.connect(weatherFilter)
-    weatherFilter.connect(weatherDepthGain)
+    const air = ctx.createGain()
+    weatherFilter.connect(air).connect(weatherDepthGain)
+    airRef.current = air.gain
     weatherDepthGain.connect(master)
     weatherDepthGain.connect(weatherReverbSend)
     weatherReverbSend.connect(reverb)
@@ -739,7 +757,8 @@ export function useDeepSeaAudio(opts: {
     const ctx = ctxRef.current
     const now = ctx.currentTime
     
-    if (opts.descent > 0 && opts.descent < 1) {
+    // 録音から作った水の音には、沈んでいく勢いも入っている
+    if (!recordedRef.current && opts.descent > 0 && opts.descent < 1) {
       descentGainRef.current.gain.setTargetAtTime(0.5, now, 0.5)
       descentFilterRef.current.frequency.setTargetAtTime(800 - progress * 400, now, 0.5)
     } else {
@@ -1157,6 +1176,13 @@ export function useDeepSeaAudio(opts: {
 
   // --- Interactions ---
 
+  // 水面を通り抜けるときの音に渡すもの。録音から作った音を使えないときは null
+  const passageParts = useCallback((): PassageParts | null => {
+    const ctx = ctxRef.current, dest = masterGainRef.current, bed = bedRef.current, air = airRef.current
+    if (!plainRef.current || !passageReady() || !ctx || !dest || !bed || !air) return null
+    return { ctx, dest, bed, air, spatial: spatialActiveRef.current, wind: knobsRef.current.wind }
+  }, [])
+
   // 浮上の音：こもった水の音がざっと明るく開き、顔のまわりから水がしたたって、澄んだ鉢の音が長く残る
   const triggerSurfacing = useCallback(() => {
     const ctx = ctxRef.current
@@ -1326,6 +1352,35 @@ export function useDeepSeaAudio(opts: {
     window.setTimeout(() => { bowlOut.disconnect(); muffle.disconnect(); send.disconnect() }, (end - now + 1) * 1000)
   }, [])
 
+  // 潜る。entryAt は水に入る時刻（performance.now と同じ時計）
+  const triggerDive = useCallback((entryAt: number) => {
+    const parts = passageParts()
+    recordedRef.current = parts != null
+    if (!parts) {
+      window.setTimeout(triggerSubmerge, Math.max(0, entryAt - performance.now()))
+      return
+    }
+    const { ctx } = parts
+    const enter = diveSound(parts)
+    // 音の時計は、押してから少し遅れて動き出し、はじめは進み方がそろわない。
+    // ふつうの速さで進み始めるのを待ってから、水に入る時刻を決める
+    const lag = () => performance.now() - ctx.currentTime * 1000
+    const watch = (before: number, tries: number) => window.setTimeout(() => {
+      if (ctxRef.current !== ctx) return
+      const now = lag()
+      if (Math.abs(now - before) > 30 && tries > 0) watch(now, tries - 1)
+      else enter(audioTimeOf(ctx, entryAt))
+    }, 100)
+    watch(lag(), 20)
+  }, [passageParts, triggerSubmerge])
+
+  // 浮上する。outAt は水面を抜ける時刻。RISE_SOUND_LEAD 秒前に呼ぶ
+  const triggerRise = useCallback((outAt: number) => {
+    const parts = passageParts()
+    if (parts) riseSound(parts, audioTimeOf(parts.ctx, outAt))
+    else window.setTimeout(triggerSurfacing, Math.max(0, outAt - 900 - performance.now()))
+  }, [passageParts, triggerSurfacing])
+
   const triggerSpatialResonance = useCallback((peerSeed: string, peerDepth: number, energy: number) => {
     if (!ctxRef.current || !masterGainRef.current || !reverbRef.current) return 0
     const ctx = ctxRef.current
@@ -1390,8 +1445,8 @@ export function useDeepSeaAudio(opts: {
     suspend,
     setVolume,
     applySpatial,
-    triggerSurfacing,
-    triggerSubmerge,
+    triggerDive,
+    triggerRise,
     scheduleCue,
     scheduleFade,
     triggerSpatialResonance,
