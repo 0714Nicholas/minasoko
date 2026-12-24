@@ -18,7 +18,7 @@ import { heightHere, seaFromWind, WAVE_SETS } from '@/lib/scene/oceanWaves'
 // - 暗いと、人の目には色が見えない（色の見え方 uColour）
 // 潜ると、水面を抜けて水の中へ入り、そのあとは消える（水の中の景色は、正直な光の決まりで見える）
 // 見ている向き（lib/scene/gaze.ts）も、ここで毎フレーム決めて、水の中のものと分け合う。
-// 潜る瞬間は、前を見たまま海面へ近づいて、水に入る。入る約0.3秒だけ、水の線が下から上へ通り過ぎる
+// 潜る瞬間は、前を見たまま海面へ近づいて、水に入る。入る約0.6秒だけ、水の線が下から上へ通り過ぎる
 // （上下が分かれたまま止まる絵は描かない）。
 // 水に入ったあとの色は、その海から上がってくる光の色（海そのものの色）。そこから先は水の中の背景が引き継ぐ
 
@@ -35,10 +35,11 @@ const MOON_RADIUS_DEG = 0.26
 // 潜る瞬間の進み具合（0..1）。水に入るのは 0.28（水の音が鳴る時刻、FathomApp と同じ）
 export const ENTRY_AT = 0.28
 // 水に入る直前に、どこまで下を向いているか
-const LOOK_AT_ENTRY = (24 * Math.PI) / 180
+/** 水の線が画面を通り過ぎるのにかかる長さの半分（秒） */
+const ENTERING_HALF = 0.32
 
 /** 顔が水に入っていく割合。since は、水に入る時刻からの秒 */
-export const entering = (since: number) => clamp01((since + 0.20) / 0.30)
+export const entering = (since: number) => THREE.MathUtils.smoothstep(since, -ENTERING_HALF, ENTERING_HALF)
 
 /** 入るとき、水の線は画面の下から上へ、波打ちながら通り過ぎる。海の眺めと泡（WaterPassage）が、同じ線を使う */
 export const WATERLINE = /* glsl */ `
@@ -567,10 +568,8 @@ export function SurfaceView({
       // だんだん速く落ちて、勢いのあるまま水に触れる
       eye = 1 - 0.97 * Math.pow(clamp01((d - 0.03) / (ENTRY_AT - 0.03)), 1.9)
       under = entering((d - ENTRY_AT) * DIVE_MOMENT_SECONDS)
-      // 入るまでは、近づいてくる海面が画面に残るくらいに目を下ろし、水の中で真下を向き終える
-      look = d < ENTRY_AT
-        ? m.pitch + (LOOK_AT_ENTRY - m.pitch) * sm(d, 0.0, ENTRY_AT)
-        : LOOK_AT_ENTRY + (LOOK_DOWN - LOOK_AT_ENTRY) * sm(d, ENTRY_AT, 0.7)
+      // ひと続きの動きで真下を向く。水に入るときは約25°で、近づいてくる海面がまだ画面に残っている
+      look = m.pitch + (LOOK_DOWN - m.pitch) * sm(d, 0, 0.8)
       if (d >= 1) moment.current = null
     } else if (m?.kind === 'surface') {
       const s = t - m.start
@@ -644,13 +643,13 @@ export function SurfaceView({
     ;(u.uCrestAt.value as THREE.Vector2).set(waves.height[0], clamp01((waves.wind - 4.5) / 12))
     // 水面にいるあいだと、水に入るまでと、浮上する瞬間だけ見える。
     // 水に入ったら、すぐに消えて、同じ色の水の中の背景に引き継ぐ（泡や雪が見えるように）
-    const inWater = m?.kind === 'dive' && clamp01((t - m.start) / DIVE_MOMENT_SECONDS) > ENTRY_AT + 0.014
+    const inWater = m?.kind === 'dive' && t - m.start > DIVE_MOMENT_SECONDS * ENTRY_AT + ENTERING_HALF
     // 浮上では、上の光が見えている水の中から、海面の眺めへ、そのまま溶けるように替わる
-    const rising = m?.kind === 'surface' && t - m.start < riseSeconds - 0.12
+    const rising = m?.kind === 'surface' && t - m.start < riseSeconds - 0.35
     const show = !rising && (atSurface || (moment.current != null && !inWater)) ? 1 : 0
     // 開いたときに水面にいるなら、はじめから見せる（水の中のものが透けて見えないように）
     if (!started.current) { started.current = true; u.uOpacity.value = show }
-    u.uOpacity.value = THREE.MathUtils.lerp(u.uOpacity.value, show, Math.min(1, delta * (show ? (m?.kind === 'surface' ? 14 : 1.5) : inWater ? 10 : 0.8)))
+    u.uOpacity.value = THREE.MathUtils.lerp(u.uOpacity.value, show, Math.min(1, delta * (show ? (m?.kind === 'surface' ? 5 : 1.5) : inWater ? 10 : 0.8)))
     const visible = u.uOpacity.value > 0.003
     if (meshRef.current) meshRef.current.visible = visible
     if (visible) {

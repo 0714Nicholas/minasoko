@@ -28,6 +28,9 @@ const BOTTOM_CURRENT_M_S = 0.02
 const BOTTOM_WANDER_M = 0.03
 const MAX_MM = 9
 
+/** 水に入った勢いで進む長さ（m）と、その勢いが弱まる速さ（秒）。作り手が決めた */
+const COAST_M = 5, COAST_SECONDS = 2.2
+
 /** 水深 depthM で、粒の数が水面の近くの何割になるか */
 export function snowFraction(depthM: number): number {
   return Math.pow(Math.max(100, depthM) / 100, -0.48)
@@ -35,7 +38,7 @@ export function snowFraction(depthM: number): number {
 
 export function MarineSnow({
   windSpeed = 0, windDeg = 0, viewAzimuth = 90,
-  resonancePulse = 0, lightLevel = 1, lightColor = null, lightLux = null, chlorophyll, depthM = null, sinkSpeed = 0, riseSpeed = 0, landing = 0,
+  resonancePulse = 0, lightLevel = 1, lightColor = null, lightLux = null, chlorophyll, depthM = null, sinkSpeed = 0, riseSpeed = 0, landing = 0, divePulse = 0, entrySeconds = 0,
 }: {
   /** 海面の風の速さ（m/秒）と、吹いてくる向き（度、北が 0） */
   windSpeed?: number, windDeg?: number,
@@ -58,6 +61,8 @@ export function MarineSnow({
   riseSpeed?: number,
   /** 着地の進み具合 0..1（最後の 1 分で 0 → 1、海底では 1） */
   landing?: number,
+  /** 潜るたびに増える数と、押してから水に入るまでの長さ（秒） */
+  divePulse?: number, entrySeconds?: number,
 }) {
   const pointsRef = useRef<THREE.Points>(null)
   const prevPulse = useRef(resonancePulse)
@@ -66,6 +71,8 @@ export function MarineSnow({
   const shownDepth = useRef<number | null>(null)
   // 浮上で、見かけより速く通り過ぎた深さ（m）
   const skipped = useRef(0)
+  // 潜り始めの時刻。水に入った勢いを、雪の流れに出すのに使う
+  const dived = useRef({ pulse: divePulse, at: -Infinity })
   // 海底の近くの流れで、横へ流れた長さ（m）
   const drift = useRef(0)
 
@@ -261,6 +268,12 @@ export function MarineSnow({
     }
     const depth = Math.max(0, shownDepth.current ?? 0)
 
+    // 水に飛び込んだ勢いは、水の抵抗ですぐには消えず、何秒かかけて弱まる。水深の数字には入れない
+    if (divePulse !== dived.current.pulse) dived.current = { pulse: divePulse, at: clock.elapsedTime }
+    const inWater = Math.max(0, clock.elapsedTime - dived.current.at - entrySeconds)
+    const left = Math.exp(-inWater / COAST_SECONDS)
+    const coast = COAST_M * (1 - left)
+
     // うねり（lib/scene/swell.ts）：水の粒は、深さとともに弱まる円を描く
     const swell = swellFromWind(windSpeed)
     const radius = orbitRadius(swell, depth)
@@ -271,12 +284,12 @@ export function MarineSnow({
 
     if (pointsRef.current) {
       const mat = pointsRef.current.material as THREE.ShaderMaterial
-      mat.uniforms.uRise.value = (depth + skipped.current) % WRAP
+      mat.uniforms.uRise.value = (depth + skipped.current + coast) % WRAP
       ;(mat.uniforms.uSwell.value as THREE.Vector3).set(along * Math.sin(toward), radius * Math.sin(phase), -along * Math.cos(toward))
       mat.uniforms.uDrift.value = drift.current
       mat.uniforms.uWander.value += (BOTTOM_WANDER_M * near - mat.uniforms.uWander.value) * Math.min(1, delta)
       mat.uniforms.uTime.value = clock.elapsedTime
-      mat.uniforms.uSpeed.value = riseSpeed > 0 ? -riseSpeed : sinkSpeed
+      mat.uniforms.uSpeed.value = riseSpeed > 0 ? -riseSpeed : sinkSpeed + (COAST_M / COAST_SECONDS) * left
       const fraction = snowFraction(depth)
       mat.uniforms.uFraction.value = fraction
       pointsRef.current.geometry.setDrawRange(0, Math.min(COUNT, Math.ceil(COUNT * fraction * 1.02)))
