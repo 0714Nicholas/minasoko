@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DIVE_MOMENT_SECONDS, EMERGE_SECONDS, ENTRY_AT } from '@/components/scene/SurfaceView'
+import { RISE_SOUND_LEAD } from '@/lib/audio/passageSound'
 import { SLEEP_MINUTES, SurfaceControl } from '@/components/SurfaceControl'
 import { DeepSeaCanvas } from '@/components/scene/DeepSeaCanvas'
 import { DEFAULT_MASTER_VOLUME, useDeepSeaAudio } from '@/hooks/useDeepSeaAudio'
@@ -488,8 +489,10 @@ export function FathomApp() {
     setSurfacePulse((p) => p + 1)
     clearRiseTimers()
     const later = (at: number, run: () => void) => riseTimersRef.current.push(window.setTimeout(run, at))
-    if (audio.running) later(ms - 900, () => audio.triggerSurfacing())
-    later(ms + 1500, () => setVolume(0, 1.6))
+    const outAt = performance.now() + ms
+    if (audio.running) later(ms - RISE_SOUND_LEAD * 1000, () => audio.triggerRise(outAt))
+    // 水面を抜けたあとは、波の音をしばらく聞かせてから引かせる
+    later(ms + 2500, () => setVolume(0, 1.6))
     later(ms + 9500, () => void audio.suspend())
   }
   // 水面を抜けたら、入口の画面を戻す（ことばは、目の高さが戻ってから）
@@ -544,14 +547,13 @@ export function FathomApp() {
     setResonancePulse((p) => p + 1)
   }, [])
 
-  // 潜る瞬間。水面を抜けるところで、水の音を鳴らす
-  const { triggerSubmerge } = audio
+  // 潜る瞬間。水に入る時刻に、水の音を合わせる
+  const { triggerDive } = audio
   const [divePulse, setDivePulse] = useState(0)
   const startDiveMoment = useCallback(() => {
     setDivePulse((p) => p + 1)
-    // 水に入る時刻に、水の音を合わせる
-    window.setTimeout(triggerSubmerge, DIVE_MOMENT_SECONDS * 1000 * ENTRY_AT)
-  }, [triggerSubmerge])
+    triggerDive(performance.now() + DIVE_MOMENT_SECONDS * 1000 * ENTRY_AT)
+  }, [triggerDive])
 
   const currentPortName = sea.port.name
   const currentPortLabel = sea.port.label

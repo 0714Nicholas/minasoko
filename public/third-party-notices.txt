@@ -55,6 +55,19 @@ seas were kept as dive points. Only these points are included, not the polygons.
 The boundaries have no legal value; they are used here only to choose where to dive.
 This app is not endorsed by Marine Regions or VLIZ, and VLIZ expresses no opinion on any boundary.
 
+== Water sounds ==
+Recordings from Freesound (https://freesound.org/), all released under Creative Commons Zero (CC0 1.0):
+https://creativecommons.org/publicdomain/zero/1.0/
+- kyles: https://freesound.org/people/kyles/sounds/637823/ and https://freesound.org/people/kyles/sounds/637948/
+- bruno.auzet: https://freesound.org/people/bruno.auzet/sounds/529794/
+- SpliceSound: https://freesound.org/people/SpliceSound/sounds/260131/
+- stuniverso: https://freesound.org/people/stuniverso/sounds/761566/
+- tawix: https://freesound.org/people/tawix/sounds/547222/
+- bassimat: https://freesound.org/people/bassimat/sounds/867645/
+Used in: public/audio/passage-1/*.mp3 (made with scripts/make-passage-sound.py).
+Changes: parts were cut out, layered, slowed down, equalised, levelled and given a tail.
+They were not recorded in the seas shown in the app.
+
 == Ocean colour ==
 Ocean Colour Climate Change Initiative dataset, Version 6.0, European Space Agency,
 available online at https://climate.esa.int/en/projects/ocean-colour/
