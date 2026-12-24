@@ -23,7 +23,7 @@ export function weatherToSound(w: WeatherInput) {
 }
 
 export type SeaCondition = {
-  /** 「いまは荒れています」の「荒れています」。入口・通知・ロック画面で、前に「いまは」を付けて使う */
+  /** 「いまは荒れています」の「荒れています」。入口では前に「現地はいま」を、通知とロック画面では「いまは」を付けて使う */
   word: string
   /** 海面の音がはっきり聞こえる天気か（雨・雪・風）。風のない日や曇りでは静か */
   audible: boolean

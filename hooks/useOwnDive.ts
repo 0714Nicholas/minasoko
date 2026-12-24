@@ -50,6 +50,8 @@ export function useOwnDive(): OwnDive {
   const [startedAt, setStartedAt] = useState<number | null>(null)
   const [rising, setRising] = useState<{ at: number, fromM: number, ms: number } | null>(null)
   const [surfacedAt, setSurfacedAt] = useState<number | null>(null)
+  // 最後に「浮上する」を押した時刻。水面に出るまでに、天気を取り直す
+  const [roseAt, setRoseAt] = useState(0)
   const [now, setNow] = useState(chosenAt)
 
   useEffect(() => {
@@ -92,13 +94,14 @@ export function useOwnDive(): OwnDive {
     const ms = riseLengthMs(fromM)
     setNow(t)
     setRising({ at: t, fromM, ms })
+    setRoseAt(t)
     return ms
   }
 
   return {
     sea,
     chosenAt,
-    weatherAt: chosenAt + Math.floor(Math.max(0, now - chosenAt) / WEATHER_MS) * WEATHER_MS,
+    weatherAt: Math.max(roseAt, chosenAt + Math.floor(Math.max(0, now - chosenAt) / WEATHER_MS) * WEATHER_MS),
     startedAt,
     phase,
     depthM: phase === 'surface' ? 0 : rising ? risingDepth(now - rising.at, rising.fromM, rising.ms) : sinkingDepth(elapsed, sea.seabedDepth, sea.diveMs),
