@@ -59,22 +59,22 @@ export function SurfaceControl({ topPx, leaving, audioRunning, startedAt, cueAt,
   // 見えていないときの一触れは、出すだけにする（気づかずに浮上しないように）
   const armedRef = useRef(false)
   const hideTimerRef = useRef(0)
-  // もう出ているもの（「N分たちました」）は、次に触れたときには出さない
+  // 「N分たちました」を、触れて見たか。見たら、次からは出さない
   const [seenDone, setSeenDone] = useState(false)
 
-  const wake = useCallback((ms: number) => {
+  const wake = useCallback((ms: number, byTouch = false) => {
     window.clearTimeout(hideTimerRef.current)
     setAwake(true)
     hideTimerRef.current = window.setTimeout(() => {
       setAwake(false)
-      setSeenDone(true)
+      if (byTouch) setSeenDone(true)
     }, ms)
   }, [])
 
   useEffect(() => {
     let lastX = NaN
     let lastY = NaN
-    const touch = () => wake(choosingRef.current ? LONG_SHOW_MS : SHOW_MS)
+    const touch = () => wake(choosingRef.current ? LONG_SHOW_MS : SHOW_MS, true)
     const onMove = (e: PointerEvent) => {
       // 画面の中身が変わっただけでも pointermove が届くことがあるので、本当に動いたときだけ
       const moved = !Number.isNaN(lastX) && Math.hypot(e.clientX - lastX, e.clientY - lastY) >= 3
@@ -96,12 +96,20 @@ export function SurfaceControl({ topPx, leaving, audioRunning, startedAt, cueAt,
     }
   }, [wake])
 
-  // 時間が来たら、音と一緒に少しのあいだ文字でも知らせる
+  // 時間が来たら、音と一緒に少しのあいだ文字でも知らせる。
+  // 画面を消していた人には、画面に戻ったときに出す。見逃しても、次に触れたときにもう一度だけ出る
   useEffect(() => {
     if (cueDone == null) return
     setSeenDone(false)
     setChoosing(false)
-    wake(LONG_SHOW_MS)
+    const show = () => {
+      if (document.visibilityState !== 'visible') return
+      document.removeEventListener('visibilitychange', show)
+      wake(LONG_SHOW_MS)
+    }
+    document.addEventListener('visibilitychange', show)
+    show()
+    return () => document.removeEventListener('visibilitychange', show)
   }, [cueDone, wake])
 
   // 消えたら、選ぶ途中でも元に戻す
