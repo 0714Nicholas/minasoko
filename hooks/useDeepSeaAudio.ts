@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { pauseBackgroundPlayback, restoreBackgroundPlayback, startBackgroundPlayback } from '@/lib/audio/backgroundPlayback'
 import { weatherToSound } from '@/lib/weather/seaCondition'
 import { warmSpacePanner, createSpacePanner, glide, placeAt, surfaceHeight } from '@/lib/audio/space'
+import { pinkNoiseBuffer, prepareNoise, reverbBuffer } from '@/lib/audio/preparedNoise'
 import { chordAt, midiToHz, seaKey } from '@/lib/audio/harmony'
 import { emitSeaEvent } from '@/lib/scene/seaEvents'
 import { echoDelaySeconds, lastPingAt, type SonarState } from '@/lib/scene/sonar'
@@ -14,10 +15,6 @@ const LIMITER_TRIM = 0.82
 
 // 休憩中の音の深さ。波と風がはっきり聞こえる、水面のすぐ下
 const REST_DEPTH = 0.2
-
-const NOISE_LOOP_SEC = 23
-// 立体音では、長さの違うもう 1 本のループを重ねる（23 秒と 31 秒で、同じ重なりに戻るのは約 12 分後）
-const NOISE_LOOP_B_SEC = 31
 
 // 水面の音を置くパンナー。潜るほど上へ遠ざかる
 type SurfacePanner = { panner: PannerNode, x: number, z: number }
@@ -46,39 +43,6 @@ function hashCode(str: string) {
     hash |= 0
   }
   return hash
-}
-
-function createAbyssalReverb(ctx: AudioContext, duration: number = 5.0, decay: number = 3.0) {
-  const length = ctx.sampleRate * duration
-  const buffer = ctx.createBuffer(2, length, ctx.sampleRate)
-  for (let c = 0; c < 2; c++) {
-    const data = buffer.getChannelData(c)
-    for (let i = 0; i < length; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay)
-    }
-  }
-  return buffer
-}
-
-function createPinkNoiseBuffer(ctx: AudioContext, duration: number = 5.0) {
-  const bufferSize = ctx.sampleRate * duration
-  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate)
-  const output = buffer.getChannelData(0)
-  
-  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-  for (let i = 0; i < bufferSize; i++) {
-    const white = Math.random() * 2 - 1
-    b0 = 0.99886 * b0 + white * 0.0555179
-    b1 = 0.99332 * b1 + white * 0.0750759
-    b2 = 0.96900 * b2 + white * 0.1538520
-    b3 = 0.86650 * b3 + white * 0.3104856
-    b4 = 0.55000 * b4 + white * 0.5329522
-    b5 = -0.7616 * b5 - white * 0.0168980
-    output[i] = b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362
-    output[i] *= 0.11
-    b6 = white * 0.115926
-  }
-  return buffer
 }
 
 // 水面を抜ける・水に入るときの「ざっ」という水の音。左右で中身の違うノイズにして、顔のまわりに広がるようにする
@@ -283,6 +247,9 @@ export function useDeepSeaAudio(opts: {
   const tonicHzRef = useRef(110)
   const dropBufferRef = useRef<AudioBuffer | null>(null)
 
+  // 押した瞬間に画面が止まらないように、音のもとを先に少しずつ作っておく
+  useEffect(() => prepareNoise(), [])
+
   const initAudio = useCallback(() => {
     if (ctxRef.current) return
     const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext
@@ -344,15 +311,16 @@ export function useDeepSeaAudio(opts: {
     duckRef.current = duck
 
     const reverb = ctx.createConvolver()
-    reverb.buffer = createAbyssalReverb(ctx, 6.0, 3.5)
+    reverb.buffer = reverbBuffer(ctx)
     reverb.connect(master)
     reverbRef.current = reverb
 
     // --- Ambient Pink Noise ---
     // 5 秒ループだと 25 分で約 300 回繰り返され、集中していると「同じ波」に気づいてしまう。
     // 長めのループにし、各レイヤーは再生位置を大きくずらして使う
-    const noiseBuffer = createPinkNoiseBuffer(ctx, NOISE_LOOP_SEC)
-    const noiseBufferB = spatial ? createPinkNoiseBuffer(ctx, NOISE_LOOP_B_SEC) : noiseBuffer
+    // 立体音では、長さの違うもう 1 本のループを重ねる。どちらも、入口を見ているあいだに作ってある
+    const noiseBuffer = pinkNoiseBuffer(ctx, 'noiseA')
+    const noiseBufferB = spatial ? pinkNoiseBuffer(ctx, 'noiseB') : noiseBuffer
     const loopSource = (buffer: AudioBuffer, offset: number) => {
       const src = ctx.createBufferSource()
       src.buffer = buffer

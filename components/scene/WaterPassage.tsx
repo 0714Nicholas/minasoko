@@ -290,9 +290,12 @@ const foamShader = `
   }
 `
 
+/** 水面を抜けてから、顔の水が流れ落ちるまで（秒） */
+const DRAIN_SECONDS = 1.7
+
 /** 泡の中を進んだ長さ。水に入った勢いで速く始まり、だんだん落ち着く（潜るとき） */
 function divePhase(since: number): number {
-  return since < 0 ? since * 9 : (9 / 1.5) * (1 - Math.exp(-1.5 * since)) + 0.42 * since
+  return since < 0 ? since * 6.4 : 6 * 1.7 * (1 - Math.exp(-since / 1.7)) + 0.4 * since
 }
 
 const sm = (x: number, a: number, b: number) => THREE.MathUtils.smoothstep(x, a, b)
@@ -373,8 +376,8 @@ export function WaterPassage({ gaze, divePulse = 0, diving = false, entrySeconds
     const s = start.current ? t - start.current.at : Infinity
     const since = s - (dive ? entrySeconds : riseSeconds)
     if (dive) shownDepth.current += ((depthM ?? 0) - shownDepth.current) * Math.min(1, delta * 1.5)
-    const showBack = start.current != null && (dive ? diving && since > -0.2 && shownDepth.current < SIDE_LIGHT_M : rising || since < 0.8)
-    const showFoam = start.current != null && since > (dive ? -0.2 : -1.1) && since < (dive ? 4.6 : 0.95)
+    const showBack = start.current != null && (dive ? diving && since > -0.2 && shownDepth.current < SIDE_LIGHT_M : rising || since < 1.6)
+    const showFoam = start.current != null && since > (dive ? -0.35 : -2.1) && since < (dive ? 7 : DRAIN_SECONDS)
     if (backRef.current) backRef.current.visible = showBack
     if (foamRef.current) foamRef.current.visible = showFoam
     if (!showBack && !showFoam) return
@@ -414,21 +417,24 @@ export function WaterPassage({ gaze, divePulse = 0, diving = false, entrySeconds
       const off = (dive ? gaze.current.pitch : -gaze.current.pitch) - Math.PI / 2
       ;(u.uCentre.value as THREE.Vector2).set(0, THREE.MathUtils.clamp((Math.tan(Math.max(-1.3, off)) / tanHalf) * (dive ? 1 : -1), dive ? -2.2 : -4, 4))
       u.uPhase.value = 100 + (dive ? divePhase(since) : since * 5 - 1.1 * since * Math.abs(since))
-      u.uStreak.value = dive ? 2.6 * Math.exp(-Math.max(0, since) * 2.2) : 1.4
+      u.uStreak.value = dive ? 2.2 * Math.exp(-Math.max(0, since) * 1.1) : 1.4
       u.uFoam.value = dive
-        ? sm(since, -0.16, 0.02) * (1 - 0.40 * sm(since, 0.08, 0.80) - 0.60 * sm(since, 0.8, 4.4))
-        : sm(since, -1.1, -0.02)
+        ? sm(since, -0.32, 0.12) * Math.exp(-0.27 * Math.max(0, since)) * (1 - sm(since, 4.5, 7))
+        : 0.9 * sm(since, -2.1, 0.1)
       u.uTime.value = t
       u.uEntered.value = dive ? entering(since) : 1
-      u.uDrain.value = dive ? 0 : Math.min(1, Math.max(0, since) / 0.95)
+      u.uDrain.value = dive ? 0 : Math.min(1, Math.max(0, since) / DRAIN_SECONDS)
       const body = gaze.current.seaBody
       const most = Math.max(...body, 1e-6)
       ;(u.uShade.value as THREE.Vector3).set(...(body.map((v) => {
         const shade = 0.34 + 0.46 * (v / most)
         // 見上げるときは、奥の泡にも水面からの光がよく当たる
-        return dive ? shade : shade + (1 - shade) * 0.45
+        return dive ? shade : shade + (1 - shade) * 0.75
       }) as [number, number, number]))
-      if (sky) (u.uLit.value as THREE.Color).setRGB(...sky.foam)
+      // 浮上では、水を通った光の色から、空の光の色へ、少しずつ変わる
+      const inAir = dive ? 1 : sm(since, -1.2, 0.7)
+      const lit = (i: number) => { const w = 0.72 + 0.28 * (body[i] / most); return sky!.foam[i] * (w + (1 - w) * inAir) }
+      if (sky) (u.uLit.value as THREE.Color).setRGB(lit(0), lit(1), lit(2))
     }
   })
 

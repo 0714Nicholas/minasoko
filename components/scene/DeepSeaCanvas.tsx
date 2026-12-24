@@ -189,6 +189,8 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             sinkSpeed={props.sinkSpeed ?? 0}
             riseSpeed={props.riseSpeed ?? 0}
             landing={props.landing ?? 0}
+            divePulse={props.divePulse}
+            entrySeconds={DIVE_MOMENT_SECONDS * ENTRY_AT}
             windDeg={props.windDeg ?? 0}
             viewAzimuth={props.moonAzimuth ?? 90}
           />
