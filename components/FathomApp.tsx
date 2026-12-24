@@ -8,10 +8,11 @@ import { DeepSeaCanvas } from '@/components/scene/DeepSeaCanvas'
 import { DEFAULT_MASTER_VOLUME, useDeepSeaAudio } from '@/hooks/useDeepSeaAudio'
 import { useWeather } from '@/hooks/useWeather'
 import { moonWord as moonWordFor } from '@/lib/scene/moonWord'
+import { moonChange, weatherChange } from '@/lib/scene/seaChange'
 import { seaPlace, seaPlaceParts } from '@/lib/scene/seaPlace'
 import { rememberShownSea } from '@/lib/scene/shownSea'
 import { diveLengthMs } from '@/lib/schedule/sinking'
-import { seaCondition } from '@/lib/weather/seaCondition'
+import { seaCondition, type WeatherInput } from '@/lib/weather/seaCondition'
 import { sunPosition } from '@/lib/weather/sun'
 import { moonState } from '@/lib/weather/moon'
 import { useFathomDescent } from '@/hooks/useFathomDescent'
@@ -246,14 +247,14 @@ function DataCredit() {
 
 // 入口。画面いっぱいに、いま月が選んでいる海の海面を見せる。
 // ことばは 3 行と「潜る」だけ：どの海か、その海の月の出、いまの天気（docs/rules-draft.md）。人数は出さない
-function EntranceStage({ sea, chosenAt, seaWord, moonWord, onDive, isLeaving }: {
+function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving }: {
   sea: OwnDive['sea']
   /** その海を選んだ時刻。「データの出典」に、同じ海の緯度と経度を出すために渡す */
   chosenAt: number
-  /** その海のいまの天気のことば。新しい天気を受け取るまでは null */
-  seaWord: string | null
-  /** 「もうすぐ月が昇ります」など（lib/scene/moonWord.ts）。分からないときは null */
-  moonWord: string | null
+  /** 「現地はいま曇っています」、浮上したあとは「雨がやみました」など。新しい天気を受け取るまでは null */
+  seaLine: string | null
+  /** 「もうすぐ月が昇ります」、浮上したあとは「潜っている間に月が昇りました」など。分からないときは null */
+  moonLine: string | null
   /** 押した「潜る」を渡す（「浮上する」を同じ高さに出すため） */
   onDive: (button: HTMLElement) => void
   isLeaving: boolean
@@ -266,10 +267,10 @@ function EntranceStage({ sea, chosenAt, seaWord, moonWord, onDive, isLeaving }: 
         <div className="nightly-title">
           <SeaPlaceText parts={seaPlaceParts(sea.port, sea.point)} />
         </div>
-        {seaWord || moonWord ? (
+        {seaLine || moonLine ? (
           <div className="nightly-sub">
-            {moonWord ? <div>{moonWord}</div> : null}
-            {seaWord ? <div>いまは{seaWord}</div> : null}
+            {moonLine ? <div>{moonLine}</div> : null}
+            {seaLine ? <div>{seaLine}</div> : null}
           </div>
         ) : null}
       </div>
@@ -332,10 +333,11 @@ export function FathomApp() {
   const surfaceTemp = data?.temp ?? 15.0
 
   // いまの海をひとことで（音と同じ基準）。取得できないときに初期値の天気を言葉にしない
-  const seaNow = useMemo(() => {
+  const weatherNow = useMemo<WeatherInput | null>(() => {
     if (!data || data.temp == null) return null
-    return seaCondition({ windSpeed, rainAmount, snowAmount, clouds, temp: data.temp })
+    return { windSpeed, rainAmount, snowAmount, clouds, temp: data.temp }
   }, [clouds, data, rainAmount, snowAmount, windSpeed])
+  const seaNow = useMemo(() => (weatherNow ? seaCondition(weatherNow) : null), [weatherNow])
   // 海が切り替わって新しい天気を受け取るまでは、前の海の天気を新しい海の名前で言わない
   const seaWord = loading || !seaNow ? null : seaNow.word
 
@@ -346,6 +348,16 @@ export function FathomApp() {
   // 長く潜って戻ってきたときは、もう「少し前」ではないので、月のことは言わない
   const moonWord = moonriseInMin == null || (dive.surfacedAt != null && moonriseInMin < -60) ? null
     : moonWordFor(moonriseInMin)
+
+  // 潜ったときの時刻と天気。浮上したら、入口の 2 行で、そのあいだに海がどう変わったかを言う。
+  // 変わっていなければ、いつもの文のまま。30 分たって海が選び直されたら、もう言わない
+  const [divedFrom, setDivedFrom] = useState<{ at: number, weather: WeatherInput | null } | null>(null)
+  const moonriseMs = moonriseOffsetMin == null ? null : dive.chosenAt + moonriseOffsetMin * 60_000
+  const back = dive.surfacedAt != null ? divedFrom : null
+  const moonChanged = back && dive.surfacedAt != null ? moonChange(divePoint, moonriseMs, back.at, dive.surfacedAt) : null
+  const seaChanged = back?.weather && weatherNow && !loading ? weatherChange(back.weather, weatherNow) : null
+  const moonLine = moonChanged ? `潜っている間に${moonChanged}` : moonWord
+  const seaLine = seaChanged ? (moonChanged ? seaChanged : `潜っている間に${seaChanged}`) : seaWord ? `現地はいま${seaWord}` : null
 
   // 窓と光に使う、その海の空。1 分ごとに計算し直せば十分
   const sun = data ? sunPosition(minuteNow, data.coord.lat, data.coord.lon) : null
@@ -624,10 +636,11 @@ export function FathomApp() {
     setBeaconTop(button.getBoundingClientRect().top - (hudRef.current?.getBoundingClientRect().top ?? 0))
     restartLockScreenClock()
     leaveLanding()
+    setDivedFrom({ at: Date.now(), weather: loading ? null : weatherNow })
     startDive()
     beginDescent()
     startDiveMoment()
-  }, [beginDescent, clearRiseTimers, hasDescended, leaveLanding, setVolume, startDive, startDiveMoment])
+  }, [beginDescent, clearRiseTimers, hasDescended, leaveLanding, loading, setVolume, startDive, startDiveMoment, weatherNow])
 
   if (isSeedLoading || !selfId) {
     return (
@@ -694,8 +707,8 @@ export function FathomApp() {
         <EntranceStage
           sea={sea}
           chosenAt={dive.chosenAt}
-          seaWord={seaWord}
-          moonWord={moonWord}
+          seaLine={seaLine}
+          moonLine={moonLine}
           onDive={handleDive}
           isLeaving={beaconLeaving}
         />
