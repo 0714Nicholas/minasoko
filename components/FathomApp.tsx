@@ -19,7 +19,7 @@ import type { FathomPort } from '@/lib/scene/ports'
 import { underwaterLight } from '@/lib/scene/light'
 import { loadSeaColour, type SeaColour } from '@/lib/scene/seaColour'
 import { SITE_NAME } from '@/lib/site'
-import { setNowPlaying } from '@/lib/audio/backgroundPlayback'
+import { setLockScreenTime, setNowPlaying } from '@/lib/audio/backgroundPlayback'
 import { useOwnDive, type OwnDive } from '@/hooks/useOwnDive'
 import { useDiveLog } from '@/hooks/useDiveLog'
 import { useDiveNotifications } from '@/hooks/useDiveNotifications'
@@ -61,8 +61,14 @@ const hudStyles = `
     text-shadow: none;
   }
 
+  /* iPhone の時計や切り欠きに重ならないための余白（ふつうの画面では 0） */
+  .scene-root {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+  }
   .fathom-logo { 
-    position: fixed; top: 32px; left: 0; width: 100%; text-align: center; 
+    position: fixed; top: calc(32px + var(--safe-top)); left: 0; width: 100%; text-align: center; 
     pointer-events: none; z-index: 100; transition: opacity 2s linear; 
     letter-spacing: 0.7em; text-indent: 0.7em; font-size: 13px; font-weight: 400;
     color: rgba(255,255,255,0.78); font-family: 'Shippori Mincho', "Noto Serif JP", "Yu Mincho", serif;
@@ -111,7 +117,7 @@ const hudStyles = `
     height: 100vh; height: 100dvh;
     z-index: 50;
     display: flex; flex-direction: column; align-items: center;
-    padding-top: 72px;
+    padding-top: calc(72px + var(--safe-top));
     overflow-x: hidden; overflow-y: auto; scrollbar-width: none;
     pointer-events: none;
     transition: opacity 1s ease;
@@ -128,7 +134,7 @@ const hudStyles = `
   .landing-link { color: rgba(255, 255, 255, 0.72); text-shadow: 0 0 6px rgba(2, 5, 10, 0.9); }
 
   /* 入口：今夜の約束 → いまの海の窓 → 潜る、の順に縦へ並べる */
-  .sea-landing { padding: 64px 0 max(20px, env(safe-area-inset-bottom)); }
+  .sea-landing { padding: calc(64px + var(--safe-top)) 0 max(20px, env(safe-area-inset-bottom)); }
   .sea-landing::after { content: none; }
   .nightly { flex-shrink: 0; padding: 0 20px; text-align: center; pointer-events: auto; text-shadow: 0 1px 3px rgba(2, 8, 16, 0.75), 0 0 22px rgba(2, 8, 16, 0.85); }
   .phrase { display: inline-block; }
@@ -159,8 +165,8 @@ const hudStyles = `
   .surface-panel-text { font-size: 15px; line-height: 2.6; text-wrap: balance; }
 
   @media (max-width: 768px) {
-    .fathom-logo { font-size: 14px; top: 16px; }
-    .landing-stage { padding-top: 48px; }
+    .fathom-logo { font-size: 14px; top: calc(16px + var(--safe-top)); }
+    .landing-stage { padding-top: calc(48px + var(--safe-top)); }
     .hud-btn { padding: 4px; font-size: 9px; letter-spacing: 0.1em; }
   }
 
@@ -174,16 +180,16 @@ const hudStyles = `
 
   /* 高さが足りない画面では、余白と文字を詰めて収める */
   @media (max-height: 620px) {
-    .fathom-logo { top: 16px; }
+    .fathom-logo { top: calc(16px + var(--safe-top)); }
     .landing-stage {
       --landing-gap-xs: 8px;
       --landing-gap-s: 6px;
       --landing-gap-m: 10px;
       --landing-gap-l: 12px;
-      padding-top: 44px;
+      padding-top: calc(44px + var(--safe-top));
     }
     .landing-stage::after { min-height: 10px; }
-    .sea-landing { padding-top: 42px; padding-bottom: 10px; }
+    .sea-landing { padding-top: calc(42px + var(--safe-top)); padding-bottom: max(10px, env(safe-area-inset-bottom)); }
     .nightly-title { font-size: 18px; line-height: 1.4; }
     .nightly-sub { font-size: 11px; }
     .window-slot { min-height: 110px; margin: 6px 0; }
@@ -194,16 +200,16 @@ const hudStyles = `
 
   /* 横向きの短い画面では、操作を左右の2列に分ける */
   @media (max-height: 500px) and (orientation: landscape) {
-    .landing-stage { padding-top: 36px; }
+    .landing-stage { padding-top: calc(36px + var(--safe-top)); }
     .landing-inner { flex-direction: row; justify-content: center; gap: 40px; max-width: 760px; }
-    .sea-landing { display: grid; grid-template-columns: minmax(286px, 1fr) minmax(20px, 34vw) minmax(200px, 1fr); align-items: center; padding: 34px 16px 10px; }
+    .sea-landing { display: grid; grid-template-columns: minmax(286px, 1fr) minmax(20px, 34vw) minmax(200px, 1fr); align-items: center; padding: calc(34px + var(--safe-top)) max(16px, var(--safe-right)) max(10px, env(safe-area-inset-bottom)) max(16px, var(--safe-left)); }
     /* いちばん長い港の名前が、途中で折れないようにする */
     .nightly { padding: 0; }
     .sea-landing .window-slot { height: 100%; margin: 0; }
     .sea-landing .landing-inner { flex-direction: column; padding: 0; }
 
     /* 入口の「潜る」は右の列にあるので、潜航中は高さを合わせず、下の端に置く（海底のことばと重ねない） */
-    .surface-control { top: auto !important; bottom: calc(100vh - 100dvh + 16px) !important; }
+    .surface-control { top: auto !important; bottom: calc(100vh - 100dvh + max(16px, env(safe-area-inset-bottom))) !important; }
     .surface-panel, .surface-panel.is-lower { top: 46%; }
     .surface-panel-text { font-size: 13px; line-height: 1.8; }
   }
@@ -510,6 +516,12 @@ export function FathomApp() {
   useEffect(() => {
     if (audio.running) setNowPlaying({ title: nowPlayingTitle, album: nowPlayingAlbum })
   }, [audio.running, nowPlayingTitle, nowPlayingAlbum])
+
+  // ロック画面の再生バー：時間を決めたときだけ、知らせるまでの進み具合。決めていないときは、長さを出さない
+  useEffect(() => {
+    if (!audio.running) return
+    setLockScreenTime(cue ? { startedAt: cue.at - cue.minutes * 60_000, endsAt: cue.at } : null)
+  }, [audio.running, cue])
 
   // 潜航 1 回ごとの記録（検証用の数字。画面には出さず、アプリの動きも変えない）
   const openedFromPush = useOpenedFromPush()

@@ -1,3 +1,4 @@
+import type { Viewport } from 'next'
 import { FathomApp } from '@/components/FathomApp'
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from '@/lib/site'
 
@@ -13,6 +14,10 @@ const structuredData = {
   inLanguage: 'ja',
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'JPY' },
 }
+
+// ホーム画面から開いた iPhone で、時計の後ろまで海の絵を広げる（文字は env(safe-area-inset-*) で避ける）。
+// ほかの設定は app/layout.tsx のものを引き継ぐ
+export const viewport: Viewport = { viewportFit: 'cover' }
 
 export default function Page() {
   return (
