@@ -149,6 +149,12 @@ const PLAIN_RESTING_HZ = 400
 const PLAIN_RESTING_LEVEL = 0.85
 const PLAIN_RESTING_TIME = 20 // 時定数（秒）。3 倍の 60 秒で、ほぼ着く
 
+/** 寝るときに消していく音量。決めた時間をかけて、1 からまっすぐ 0 へ下げる */
+function fadeLevel(fade: { from: number, to: number } | null, at: number): number {
+  if (!fade) return 1
+  return Math.max(0, Math.min(1, (fade.to - at) / (fade.to - fade.from)))
+}
+
 export function useDeepSeaAudio(opts: {
   enabled: boolean,
   progress: number,
@@ -245,6 +251,9 @@ export function useDeepSeaAudio(opts: {
   // 時間を知らせる音の通り道。鳴っているあいだ海の音（duck）だけを下げられるように、海の音とは分けておく
   const cueBusRef = useRef<GainNode | null>(null)
   const duckRef = useRef<GainNode | null>(null)
+  // 寝るときの、少しずつ消していく音量（いちばん外側に置く）と、消し始めと消え終わりの時刻（ミリ秒）
+  const fadeGainRef = useRef<GainNode | null>(null)
+  const fadeRef = useRef<{ from: number, to: number } | null>(null)
   const volumeRef = useRef(DEFAULT_MASTER_VOLUME)
   const reverbRef = useRef<ConvolverNode | null>(null)
   
@@ -304,7 +313,10 @@ export function useDeepSeaAudio(opts: {
     const limiterTrim = ctx.createGain()
     limiterTrim.gain.value = LIMITER_TRIM
     limiter.connect(limiterTrim)
-    limiterTrim.connect(ctx.destination)
+    const fade = ctx.createGain()
+    fade.gain.value = fadeLevel(fadeRef.current, Date.now())
+    limiterTrim.connect(fade).connect(ctx.destination)
+    fadeGainRef.current = fade
 
     const master = ctx.createGain()
     master.gain.value = volumeRef.current
@@ -592,8 +604,36 @@ export function useDeepSeaAudio(opts: {
     if (ctxRef.current && spatialActiveRef.current !== on) rebuildAudio()
   }, [rebuildAudio])
 
+  // 消していく音量を、いまの時刻に合わせて音の時計に置く。画面を消して JavaScript が止まっても、音は決めたとおり消えていく
+  const placeFade = useCallback(() => {
+    const ctx = ctxRef.current
+    const gain = fadeGainRef.current?.gain
+    if (!ctx || !gain) return
+    const now = ctx.currentTime
+    const level = gain.value
+    const fade = fadeRef.current
+    gain.cancelScheduledValues(0)
+    gain.setValueAtTime(level, now)
+    if (!fade) {
+      gain.setTargetAtTime(1, now, 1)
+      return
+    }
+    // 電話などで音が止まっていたぶんは、2 秒で追いつく
+    const left = (fade.to - Date.now()) / 1000
+    if (left > 2) gain.linearRampToValueAtTime(fadeLevel(fade, Date.now() + 2000), now + 2)
+    gain.linearRampToValueAtTime(0, now + Math.max(0.1, left))
+  }, [])
+  /** minutes 分かけて音を消していく。null でやめて、元の大きさに戻す */
+  const scheduleFade = useCallback((minutes: number | null) => {
+    const now = Date.now()
+    fadeRef.current = minutes == null ? null : { from: now, to: now + minutes * 60_000 }
+    placeFade()
+  }, [placeFade])
+
   const resume = useCallback(async () => {
     wantsPlaybackRef.current = true
+    // 消え終わったあとに鳴らすときは、元の大きさから
+    if (fadeRef.current && Date.now() >= fadeRef.current.to) fadeRef.current = null
     const stall = stallRef.current
     const wasStalled = stall.stalled
     stall.stalled = false
@@ -608,6 +648,7 @@ export function useDeepSeaAudio(opts: {
       onPause: () => { void playbackControlsRef.current.suspend() },
     })
     if (!ctxRef.current) initAudio()
+    placeFade()
     // ロック画面からの再開では resume() が返ってこないことがあるので、状態を先に更新する
     setRunning(true)
     if (wasStalled && stall.failed++ > 0) {
@@ -619,7 +660,7 @@ export function useDeepSeaAudio(opts: {
     if (!ctx || ctx.state === 'closed') return
     if (wasStalled) ctx.suspend().catch(() => { /* 続けて resume() を呼ぶ */ })
     if (wasStalled || ctx.state !== 'running') await ctx.resume()
-  }, [initAudio, rebuildAudio])
+  }, [initAudio, placeFade, rebuildAudio])
 
   const suspend = useCallback(async () => {
     wantsPlaybackRef.current = false
@@ -668,6 +709,7 @@ export function useDeepSeaAudio(opts: {
         if (stall.stalled) {
           stall.stalled = false
           restoreBackgroundPlayback()
+          placeFade()
           setRunning(true)
         }
         return
@@ -679,7 +721,7 @@ export function useDeepSeaAudio(opts: {
       setRunning(false)
     }, 1000)
     return () => window.clearInterval(id)
-  }, [])
+  }, [placeFade])
 
   // 0..1。AudioContext 生成前に呼ばれても次の initAudio で反映される
   // timeConstant（秒）を長くすると、ゆっくり変わる
@@ -1383,6 +1425,7 @@ export function useDeepSeaAudio(opts: {
     triggerSurfacing,
     triggerSubmerge,
     scheduleCue,
+    scheduleFade,
     triggerSpatialResonance,
   }
 }

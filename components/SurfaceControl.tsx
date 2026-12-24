@@ -12,6 +12,8 @@ const ARM_MS = 600
 const HINT_MS = 9_000
 // 選べる長さ（分）。瞑想などの短い時間、25 分ごとに休む集中、長い集中
 const CUE_MINUTES = [10, 25, 90]
+// 寝るときに、音を消すのにかける長さ（分）
+export const SLEEP_MINUTES = 30
 
 /** 潜り始めてからの長さ。秒は出さない */
 function elapsedText(ms: number): string {
@@ -31,9 +33,10 @@ function clockText(at: number): string {
  * 画面に触れる・マウスを動かす・キーを押すと数秒だけ、入口の「潜る」と同じ高さに、同じ書体でゆっくり現れる。
  * 水に入った直後にも出さない（沈み始めた瞬間に、出口を見せない）。
  * 音が止まったとき（電話など）は、「音を再開する」と一緒に出したままにする。
- * 時間を決めたい人は、ここから 10・25・90 分後に音で知らせるようにできる。残り時間は出さず、勝手に浮上もしない
+ * 時間を決めたい人は、ここから 10・25・90 分後に音で知らせるようにできる。残り時間は出さず、勝手に浮上もしない。
+ * 寝る人は、鉢を鳴らさずに、30 分かけて音を消していくこともできる
  */
-export function SurfaceControl({ topPx, leaving, audioRunning, startedAt, cueAt, cueDone, onSetCue, onSurface, onResumeAudio }: {
+export function SurfaceControl({ topPx, leaving, audioRunning, startedAt, cueAt, cueDone, onSetCue, sleepAt, onSetSleep, onSurface, onResumeAudio }: {
   /** 押したときの「潜る」の上の端の位置（潜航中の表示の枠の上から）。分からなければ CSS の初期値 */
   topPx: number | null
   /** 押したあと、浮上しているあいだ。文字は消えていく */
@@ -47,6 +50,9 @@ export function SurfaceControl({ topPx, leaving, audioRunning, startedAt, cueAt,
   cueDone: number | null
   /** 何分後に知らせるか。null でやめる */
   onSetCue: (minutes: number | null) => void
+  /** 寝るときに、音が消え終わる時刻。決めていないときと、消えたあとは null */
+  sleepAt: number | null
+  onSetSleep: (on: boolean) => void
   onSurface: () => void
   onResumeAudio: () => void
 }) {
@@ -165,13 +171,16 @@ export function SurfaceControl({ topPx, leaving, audioRunning, startedAt, cueAt,
         </p>
       </div>
       {choosing ? (
-        <div className="surface-cue-choices font-mincho" role="group" aria-label="何分後に音で知らせるか">
+        <div className="surface-cue-choices font-mincho" role="group" aria-label="時間を決める">
           <p>何分後に音で知らせますか</p>
           <div>
             {CUE_MINUTES.map((m) => (
               <button key={m} type="button" disabled={leaving} onClick={whenArmed(() => { onSetCue(m); choose(false) })}>{m}分</button>
             ))}
           </div>
+          <button type="button" className="surface-sleep" disabled={leaving} onClick={whenArmed(() => { onSetSleep(true); choose(false) })}>
+            寝るときは{SLEEP_MINUTES}分かけて音を消す
+          </button>
         </div>
       ) : (
         <>
@@ -179,7 +188,12 @@ export function SurfaceControl({ topPx, leaving, audioRunning, startedAt, cueAt,
             <span className="descend-word font-mincho">浮上する</span>
           </button>
           <div className="surface-cue font-mincho">
-            {cueAt == null ? (
+            {sleepAt != null ? (
+              <>
+                <span>{clockText(sleepAt)}までに音が消えます</span>
+                <button type="button" disabled={leaving} onClick={whenArmed(() => { onSetSleep(false); choose(false) })}>やめる</button>
+              </>
+            ) : cueAt == null ? (
               <button type="button" disabled={leaving} onClick={whenArmed(() => choose(true))}>時間を決める</button>
             ) : (
               <>
