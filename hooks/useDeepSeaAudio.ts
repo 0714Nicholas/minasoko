@@ -219,6 +219,8 @@ export function useDeepSeaAudio(opts: {
   const dropPoolRef = useRef<PannerNode[]>([])
   // ユーザーが再生を望んでいるか（画面に戻ったときに再開してよいかの判断に使う）
   const wantsPlaybackRef = useRef(false)
+  // ほかのアプリに音を止められたまま、戻っていないか。failed は、押しても戻らなかった回数
+  const stallRef = useRef({ stalled: false, failed: 0, lastTime: -1, misses: 0, checkAfter: 0 })
   // ロック画面のボタンから、最新の resume / suspend を呼ぶために持っておく
   const playbackControlsRef = useRef({
     resume: async () => {},
@@ -542,11 +544,10 @@ export function useDeepSeaAudio(opts: {
     setGraphId((id) => id + 1)
   }, [])
 
-  // 立体音と今までの音を切り替える。iPhone で音を止めないよう、タップの処理の中から同期的に呼ぶ
-  const applySpatial = useCallback((on: boolean) => {
-    spatialRef.current = on
+  // 音の部品をまるごと作り直す。iPhone で音を止めないよう、タップの処理の中から同期的に呼ぶ
+  const rebuildAudio = useCallback(() => {
     const old = ctxRef.current
-    if (!old || spatialActiveRef.current === on) return
+    if (!old) return
     ctxRef.current = null
     old.close().catch(() => { /* すでに閉じていてもよい */ })
     initAudio()
@@ -560,8 +561,23 @@ export function useDeepSeaAudio(opts: {
     }
   }, [initAudio])
 
+  // 立体音と今までの音を切り替える
+  const applySpatial = useCallback((on: boolean) => {
+    spatialRef.current = on
+    if (ctxRef.current && spatialActiveRef.current !== on) rebuildAudio()
+  }, [rebuildAudio])
+
   const resume = useCallback(async () => {
     wantsPlaybackRef.current = true
+    const stall = stallRef.current
+    const wasStalled = stall.stalled
+    stall.stalled = false
+    stall.misses = 0
+    stall.lastTime = -1
+    // 初めて音を作るときは、鳴り始めるまでに少しかかる
+    stall.checkAfter = performance.now() + (wasStalled ? 1500 : 4000)
+    // 止められたあとは、鳴っているつもりのままになっていることがあるので、一度止めてから始める
+    if (wasStalled) pauseBackgroundPlayback()
     startBackgroundPlayback({
       onPlay: () => { void playbackControlsRef.current.resume() },
       onPause: () => { void playbackControlsRef.current.suspend() },
@@ -569,9 +585,16 @@ export function useDeepSeaAudio(opts: {
     if (!ctxRef.current) initAudio()
     // ロック画面からの再開では resume() が返ってこないことがあるので、状態を先に更新する
     setRunning(true)
+    if (wasStalled && stall.failed++ > 0) {
+      // 止めて動かし直しても戻らなかった。音の部品から作り直す
+      rebuildAudio()
+      return
+    }
     const ctx = ctxRef.current
-    if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') await ctx.resume()
-  }, [initAudio])
+    if (!ctx || ctx.state === 'closed') return
+    if (wasStalled) ctx.suspend().catch(() => { /* 続けて resume() を呼ぶ */ })
+    if (wasStalled || ctx.state !== 'running') await ctx.resume()
+  }, [initAudio, rebuildAudio])
 
   const suspend = useCallback(async () => {
     wantsPlaybackRef.current = false
@@ -590,6 +613,9 @@ export function useDeepSeaAudio(opts: {
     const handleVisibilityChange = () => {
       if (document.visibilityState !== 'visible' || !wantsPlaybackRef.current) return
       restoreBackgroundPlayback()
+      stallRef.current.misses = 0
+      stallRef.current.lastTime = -1
+      stallRef.current.checkAfter = performance.now() + 1000
       const ctx = ctxRef.current
       if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') {
         ctx.resume().catch(() => { /* 次の操作で再開できる */ })
@@ -597,6 +623,37 @@ export function useDeepSeaAudio(opts: {
     }
     document.addEventListener('visibilitychange', handleVisibilityChange)
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
+  }, [])
+
+  // ほかのアプリ（Spotify など）が音を鳴らすと、こちらの音は止められ、戻っても再開できないことがある。
+  // 音の時計が進んでいるかを見て、止まっていたら「音を再開する」を出す。
+  // 何度も自動で再開しようとはしない（まだ聴いているほかのアプリの音を、勝手に止めてしまうため）
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const stall = stallRef.current
+      const ctx = ctxRef.current
+      if (!ctx || !wantsPlaybackRef.current || document.visibilityState !== 'visible') return
+      const before = stall.lastTime
+      stall.lastTime = ctx.currentTime
+      if (before < 0) return // 比べる相手がまだない
+      const moved = ctx.state === 'running' && ctx.currentTime !== before
+      if (moved) {
+        stall.misses = 0
+        stall.failed = 0
+        if (stall.stalled) {
+          stall.stalled = false
+          restoreBackgroundPlayback()
+          setRunning(true)
+        }
+        return
+      }
+      if (stall.stalled || performance.now() < stall.checkAfter) return
+      stall.misses += 1
+      if (stall.misses < 2) return
+      stall.stalled = true
+      setRunning(false)
+    }, 1000)
+    return () => window.clearInterval(id)
   }, [])
 
   // 0..1。AudioContext 生成前に呼ばれても次の initAudio で反映される
