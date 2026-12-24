@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DIVE_MOMENT_SECONDS, EMERGE_SECONDS, ENTRY_AT } from '@/components/scene/SurfaceView'
 import { emitSeaEvent } from '@/lib/scene/seaEvents'
-import { SurfaceControl } from '@/components/SurfaceControl'
+import { SLEEP_MINUTES, SurfaceControl } from '@/components/SurfaceControl'
 import { DeepSeaCanvas } from '@/components/scene/DeepSeaCanvas'
 import { DEFAULT_MASTER_VOLUME, useDeepSeaAudio } from '@/hooks/useDeepSeaAudio'
 import { useWeather } from '@/hooks/useWeather'
@@ -105,6 +105,7 @@ const hudStyles = `
   .surface-cue { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; }
   .surface-cue-choices p { margin: 8px 0 4px; }
   .surface-cue-choices div { display: flex; justify-content: center; }
+  .surface-cue-choices button.surface-sleep { padding: 8px 14px; font-size: 13px; }
   .surface-cue button, .surface-cue-choices button {
     min-height: 44px; min-width: 44px; padding: 8px 14px; border: none; background: none; cursor: pointer;
     font: inherit; letter-spacing: inherit; color: inherit; outline: none;
@@ -439,6 +440,24 @@ export function FathomApp() {
   }, [scheduleCue])
   const cueIsDue = cue != null && !rising && Date.now() >= cue.at
 
+  // 寝るとき：決めた時間をかけて音を消していき、消えたら止める。鉢は鳴らさず、浮上もしない
+  const [sleep, setSleep] = useState<{ at: number, done: boolean } | null>(null)
+  const { scheduleFade, suspend: suspendAudio } = audio
+  const setSleepFade = useCallback((on: boolean) => {
+    setSleep(on ? { at: Date.now() + SLEEP_MINUTES * 60_000, done: false } : null)
+    scheduleFade(on ? SLEEP_MINUTES : null)
+  }, [scheduleFade])
+  const sleepIsDue = sleep != null && !sleep.done && !rising && Date.now() >= sleep.at
+  useEffect(() => {
+    if (!sleepIsDue) return
+    setSleep((s) => (s ? { ...s, done: true } : s))
+    void suspendAudio()
+  }, [sleepIsDue, suspendAudio])
+  // 消えたあとに音を再開したら、いつもの潜航に戻る
+  useEffect(() => {
+    if (sleep?.done && audio.running) setSleep(null)
+  }, [audio.running, sleep])
+
   // 浮上する。数秒かけて明るくなり、潜ったのと同じ海の水面に出る。
   // 水面を抜けると、その海の音がゆっくり引き、入口のことばが戻る
   const [surfacePulse, setSurfacePulse] = useState(0)
@@ -452,6 +471,7 @@ export function FathomApp() {
   const leaveDive = () => {
     if (rising || !hasDescended) return
     scheduleCue(null)
+    setSleepFade(false)
     const ms = dive.rise()
     setRiseSeconds(ms / 1000)
     setSurfacePulse((p) => p + 1)
@@ -482,11 +502,13 @@ export function FathomApp() {
     return () => window.clearTimeout(id)
   }, [resetDescent, surfacedAt])
 
+  // 潜っているあいだは、画面が勝手に消えないようにする。寝るときは、スマホの設定どおりに消えてよい
+  const keepScreenOn = audio.running && sleep == null
   useEffect(() => {
     const nav = navigator as any
     let wakeLock: any = null
     const requestWakeLock = async () => {
-      if ('wakeLock' in nav && audio.running) {
+      if ('wakeLock' in nav && keepScreenOn) {
         try { wakeLock = await nav.wakeLock.request('screen') } catch (err: any) {}
       }
     }
@@ -495,16 +517,16 @@ export function FathomApp() {
         try { await wakeLock.release(); wakeLock = null } catch (err: any) {}
       }
     }
-    if (audio.running) { requestWakeLock() } else { releaseWakeLock() }
+    if (keepScreenOn) { requestWakeLock() } else { releaseWakeLock() }
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible' && audio.running) requestWakeLock()
+      if (document.visibilityState === 'visible' && keepScreenOn) requestWakeLock()
     }
     document.addEventListener('visibilitychange', handleVisibilityChange)
     return () => {
       releaseWakeLock()
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
-  }, [audio.running])
+  }, [keepScreenOn])
 
   const triggerResonance = useCallback((energy: number) => {
     setResonanceEnergy(energy)
@@ -535,11 +557,14 @@ export function FathomApp() {
     if (audio.running) setNowPlaying({ title: nowPlayingTitle, album: nowPlayingAlbum })
   }, [audio.running, nowPlayingTitle, nowPlayingAlbum])
 
-  // ロック画面の再生バー：時間を決めたときは、知らせるまでの進み具合。決めていないときは、潜ってからの時間
+  // ロック画面の再生バー：時間を決めたときは、知らせるまで（寝るときは、音が消えるまで）の進み具合。
+  // 決めていないときは、潜ってからの時間
   useEffect(() => {
-    if (!audio.running && !cue) return
-    setLockScreenTime(cue ? { startedAt: cue.at - cue.minutes * 60_000, endsAt: cue.at } : null)
-  }, [audio.running, cue])
+    if (!audio.running && !cue && !sleep) return
+    setLockScreenTime(cue ? { startedAt: cue.at - cue.minutes * 60_000, endsAt: cue.at }
+      : sleep ? { startedAt: sleep.at - SLEEP_MINUTES * 60_000, endsAt: sleep.at }
+        : null)
+  }, [audio.running, cue, sleep])
 
   // 潜航 1 回ごとの記録（検証用の数字。画面には出さず、アプリの動きも変えない）
   const openedFromPush = useOpenedFromPush()
@@ -558,7 +583,8 @@ export function FathomApp() {
   // 知らせの設定は、決まりのページにある（components/ReminderSettings.tsx）
   const { notify } = useDiveNotifications()
   useEffect(() => {
-    if (onSeabed) void notify('海底に着きました', nowPlayingPlace)
+    // 寝ている人は起こさない
+    if (onSeabed && !sleep) void notify('海底に着きました', nowPlayingPlace)
     // 着いたときに 1 回だけ。海は、潜っているあいだ替わらない
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onSeabed])
@@ -702,6 +728,8 @@ export function FathomApp() {
             cueAt={cue?.at ?? null}
             cueDone={cueDone}
             onSetCue={setDiveCue}
+            sleepAt={sleep && !sleep.done ? sleep.at : null}
+            onSetSleep={setSleepFade}
             onSurface={leaveDive}
             onResumeAudio={() => { beginDescent(); void audio.resume(); triggerResonance(0.18) }}
           />
