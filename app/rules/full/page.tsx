@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 export default function RulesFullPage() {
   return (
     <main className="rules-page font-mincho">
-      <a className="rules-back" href="/rules">← 決まり</a>
+      <a className="rules-back" href="/rules">← このアプリについて</a>
       {renderRules(readDoc('rules-draft.md'))}
       <style>{rulesStyles}</style>
     </main>

@@ -8,8 +8,10 @@ const SHOW_MS = 5000
 const LONG_SHOW_MS = 10_000
 // 出はじめてから、押せるようになるまで（ゆっくり現れるので、見える前の二度目の一触れで浮上しないように）
 const ARM_MS = 600
-// 選べる長さ（分）
-const CUE_MINUTES = [25, 50, 90]
+// 潜り始めに、「画面に触れると…」と出しておく長さ
+const HINT_MS = 9_000
+// 選べる長さ（分）。瞑想などの短い時間、25 分ごとに休む集中、長い集中
+const CUE_MINUTES = [10, 25, 90]
 
 /** 潜り始めてからの長さ。秒は出さない */
 function elapsedText(ms: number): string {
@@ -29,7 +31,7 @@ function clockText(at: number): string {
  * 画面に触れる・マウスを動かす・キーを押すと数秒だけ、入口の「潜る」と同じ高さに、同じ書体でゆっくり現れる。
  * 水に入った直後にも出さない（沈み始めた瞬間に、出口を見せない）。
  * 音が止まったとき（電話など）は、「音を再開する」と一緒に出したままにする。
- * 時間を決めたい人は、ここから 25・50・90 分後に音で知らせるようにできる。残り時間は出さず、勝手に浮上もしない
+ * 時間を決めたい人は、ここから 10・25・90 分後に音で知らせるようにできる。残り時間は出さず、勝手に浮上もしない
  */
 export function SurfaceControl({ topPx, leaving, audioRunning, startedAt, cueAt, cueDone, onSetCue, onSurface, onResumeAudio }: {
   /** 押したときの「潜る」の上の端の位置（潜航中の表示の枠の上から）。分からなければ CSS の初期値 */
@@ -112,6 +114,16 @@ export function SurfaceControl({ topPx, leaving, audioRunning, startedAt, cueAt,
     return () => document.removeEventListener('visibilitychange', show)
   }, [cueDone, wake])
 
+  // 触れると「浮上する」が出ることは、見ただけでは分からない。潜り始めに、毎回数秒だけ書いておく。触れたら消す
+  const [hint, setHint] = useState(false)
+  useEffect(() => {
+    // 出し終えてから変えると、ゆっくり現れる
+    const show = window.setTimeout(() => setHint(true), 300)
+    const hide = window.setTimeout(() => setHint(false), HINT_MS)
+    return () => { window.clearTimeout(show); window.clearTimeout(hide) }
+  }, [])
+  useEffect(() => { if (shown) setHint(false) }, [shown])
+
   // 消えたら、選ぶ途中でも元に戻す
   useEffect(() => { if (!shown) setChoosing(false) }, [shown])
 
@@ -134,6 +146,10 @@ export function SurfaceControl({ topPx, leaving, audioRunning, startedAt, cueAt,
   }
 
   return (
+    <>
+    <p className={`surface-hint font-mincho ${hint && !shown && !leaving ? 'is-shown' : ''}`} aria-hidden={!hint}>
+      <span className="phrase">画面に触れると</span><span className="phrase">浮上したり時間を決めたりできます</span>
+    </p>
     <div
       className={`surface-control ${shown ? 'is-shown' : ''}`}
       style={topPx == null ? undefined : { top: `min(${Math.round(topPx)}px, calc(100dvh - 116px))`, bottom: 'auto' }}
@@ -175,5 +191,6 @@ export function SurfaceControl({ topPx, leaving, audioRunning, startedAt, cueAt,
         </>
       )}
     </div>
+    </>
   )
 }
