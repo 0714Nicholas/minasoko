@@ -290,8 +290,8 @@ function EntranceStage({ sea, chosenAt, seaWord, moonWord, onDive, isLeaving }: 
           <span className="descend-word font-mincho">潜る</span>
         </button>
         <p className="landing-note is-small font-mincho">
-          <span className="phrase">この海の深さなら</span><span className="phrase">約{minutesToSeabed}分で海底に着きます</span><br />
-          <span className="phrase">途中で浮上しても</span><span className="phrase">長く居てもかまいません</span>
+          <span className="phrase">この海は</span><span className="phrase">海底まで約{minutesToSeabed}分です</span><br />
+          <span className="phrase">時間は潜ってから選べます</span>
         </p>
         <a className="hud-btn landing-link" href="/rules" onClick={() => rememberShownSea(chosenAt)}><span className="font-mincho">このアプリについて</span></a>
         <DataCredit />
