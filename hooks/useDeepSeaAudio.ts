@@ -132,6 +132,15 @@ function ringBowl(ctx: AudioContext, dest: AudioNode, at: number, f0: number, pa
   return lastStop
 }
 
+// 決めた時間を知らせる鉢の音：何秒後に、どの大きさで打つか
+const CUE_STRIKES = [
+  { after: 0, level: 0.8 },
+  { after: 6, level: 1.2 },
+  { after: 12, level: 1.6 },
+]
+// そのあいだの海の音の大きさ（ふだんを 1 として）
+const CUE_DUCK = 0.5
+
 // 素の音で、海底でも残すピンクノイズの高さ
 const PLAIN_SEABED_HZ = 500
 
@@ -228,6 +237,9 @@ export function useDeepSeaAudio(opts: {
   })
 
   const masterGainRef = useRef<GainNode | null>(null)
+  // 時間を知らせる音の通り道。鳴っているあいだ海の音（duck）だけを下げられるように、海の音とは分けておく
+  const cueBusRef = useRef<GainNode | null>(null)
+  const duckRef = useRef<GainNode | null>(null)
   const volumeRef = useRef(DEFAULT_MASTER_VOLUME)
   const reverbRef = useRef<ConvolverNode | null>(null)
   
@@ -291,6 +303,12 @@ export function useDeepSeaAudio(opts: {
 
     const master = ctx.createGain()
     master.gain.value = volumeRef.current
+    const cueBus = ctx.createGain()
+    cueBus.gain.value = volumeRef.current
+    const duck = ctx.createGain()
+    const mix = ctx.createGain()
+    master.connect(duck).connect(mix)
+    cueBus.connect(mix)
     if (spatial) {
       // 25 分聞いても耳が疲れないよう、刺さりやすい高音を少しだけ下げる
       const soften = ctx.createBiquadFilter()
@@ -300,11 +318,13 @@ export function useDeepSeaAudio(opts: {
       // 高音を下げた分と、頭の外に広がった分で今までより約 1.5 dB 小さく聞こえる。聞き比べで不利にならないよう戻す
       const levelMatch = ctx.createGain()
       levelMatch.gain.value = 1.19
-      master.connect(soften).connect(levelMatch).connect(limiter)
+      mix.connect(soften).connect(levelMatch).connect(limiter)
     } else {
-      master.connect(limiter)
+      mix.connect(limiter)
     }
     masterGainRef.current = master
+    cueBusRef.current = cueBus
+    duckRef.current = duck
 
     const reverb = ctx.createConvolver()
     reverb.buffer = createAbyssalReverb(ctx, 6.0, 3.5)
@@ -664,6 +684,7 @@ export function useDeepSeaAudio(opts: {
     const ctx = ctxRef.current
     if (ctx && masterGainRef.current) {
       masterGainRef.current.gain.setTargetAtTime(v, ctx.currentTime, timeConstant)
+      cueBusRef.current?.gain.setTargetAtTime(v, ctx.currentTime, timeConstant)
     }
   }, [])
 
@@ -1174,15 +1195,18 @@ export function useDeepSeaAudio(opts: {
     window.setTimeout(() => { bowlOut.disconnect(); send.disconnect() }, (end - now + 1) * 1000)
   }, [])
 
-  // 決めた時刻に、鉢の音を一度だけ鳴らす。
+  // 決めた時刻に、鉢の音を 3 回鳴らす（CUE_STRIKES）。
   // スマホの画面を消すと JavaScript は止まることがあるが、音の時計は進むので、決めた時点で先の時刻に置いておく
   const cueAtRef = useRef<number | null>(null)
   const cueRef = useRef<{ ctx: AudioContext, at: number, stop: () => void } | null>(null)
+  // いま鳴っている（鳴り終えたものも含む）知らせの音を、途中で引かせる
+  const hushCueRef = useRef<(() => void) | null>(null)
   const placeCue = useCallback(() => {
     const placed = cueRef.current
     const ctx = ctxRef.current
     // 鳴り始めたら終わり（あとは自然に消える）
     if (placed && placed.ctx === ctx && ctx.currentTime >= placed.at) {
+      hushCueRef.current = placed.stop
       cueRef.current = null
       cueAtRef.current = null
       return
@@ -1195,26 +1219,49 @@ export function useDeepSeaAudio(opts: {
     cueRef.current = null
     const master = masterGainRef.current
     const reverb = reverbRef.current
-    if (!ctx || at == null || ctx.state !== 'running' || !master || !reverb) return
+    const cueBus = cueBusRef.current
+    const duck = duckRef.current
+    if (!ctx || at == null || ctx.state !== 'running' || !cueBus || !duck || !reverb) return
     const out = ctx.createGain()
-    if (spatialActiveRef.current) out.connect(createSpacePanner(ctx, { x: 0, y: 1, z: -2.5 })).connect(master)
-    else out.connect(master)
+    if (spatialActiveRef.current) out.connect(createSpacePanner(ctx, { x: 0, y: 1, z: -2.5 })).connect(cueBus)
+    else out.connect(cueBus)
     const send = ctx.createGain()
     send.gain.value = 0.6
     out.connect(send).connect(reverb)
     // 低すぎるとスマホのスピーカーでは聞こえないので、主音の 3 倍の高さにする。
-    // 大きさは、ピンクノイズに埋もれず、驚かない程度（海の音の山と同じくらい）
-    ringBowl(ctx, out, at, tonicHzRef.current * 3, [
-      [1, 0.13, 9.0],
-      [2.76, 0.05, 5.0],
-      [5.4, 0.01, 2.2],
-    ])
-    cueRef.current = { ctx, at, stop: () => { out.disconnect(); send.disconnect() } }
+    // 1 回だと、集中している人は気づきにくい。驚かないよう小さめから始めて、少しずつ大きくする
+    CUE_STRIKES.forEach(({ after, level }) => ringBowl(ctx, out, at + after, tonicHzRef.current * 3, [
+      [1, 0.13 * level, 9.0],
+      [2.76, 0.05 * level, 5.0],
+      [5.4, 0.01 * level, 2.2],
+    ]))
+    // 鳴っているあいだだけ、海の音を下げる。画面を消していても動くよう、これも音の時計で先に置いておく
+    const last = at + CUE_STRIKES[CUE_STRIKES.length - 1].after
+    const duckFrom = Math.max(ctx.currentTime, at - 1.5)
+    duck.gain.cancelScheduledValues(0)
+    duck.gain.setValueAtTime(1, duckFrom)
+    duck.gain.linearRampToValueAtTime(CUE_DUCK, Math.max(at, duckFrom + 0.1))
+    duck.gain.setValueAtTime(CUE_DUCK, last + 4)
+    duck.gain.linearRampToValueAtTime(1, last + 11)
+    cueRef.current = {
+      ctx,
+      at,
+      stop: () => {
+        const now = ctx.currentTime
+        out.gain.setTargetAtTime(0, now, 0.4)
+        window.setTimeout(() => { out.disconnect(); send.disconnect() }, 3000)
+        const level = duck.gain.value
+        duck.gain.cancelScheduledValues(0)
+        duck.gain.setValueAtTime(level, now)
+        duck.gain.setTargetAtTime(1, now, 0.6)
+      },
+    }
   }, [])
   const scheduleCue = useCallback((atMs: number | null) => {
-    // まだ鳴っていない予約は取り消す（鳴り始めた音は、そのまま消えるのを待つ）
-    const placed = cueRef.current
-    if (placed && placed.ctx.currentTime < placed.at) placed.stop()
+    // まだ鳴っていない予約は取り消す。鳴っている途中なら、残りは鳴らさずに引かせる（浮上したときなど）
+    hushCueRef.current?.()
+    hushCueRef.current = null
+    cueRef.current?.stop()
     cueRef.current = null
     cueAtRef.current = atMs
     placeCue()
