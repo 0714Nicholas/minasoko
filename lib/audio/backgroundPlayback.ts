@@ -93,18 +93,15 @@ export function setNowPlaying(info: { title: string, album?: string }) {
   })
 }
 
-// ロック画面の再生バーに、潜航の進み具合を出す。
-// これが無いと、裏で流している 1 秒の無音の長さ（0:00 / -0:01）が出てしまう。
-// 再生中は端末が自分で進めるので、区切り（潜航・休憩）が変わったときと、ときどきの合わせ直しだけでよい
-export function setDiveProgress(progress: { durationMs: number, positionMs: number } | null) {
+// ロック画面の再生バー。時間を決めた人には、知らせるまでの進み具合を出す。
+// 決めていないときは「終わりのない音」と伝えて、長さを出さない。
+// 何も伝えないと、裏で流している 1 秒の無音の長さ（0:00 / -0:01）が出てしまう。
+// 再生中は端末が自分で進めるので、時間を決めたとき・やめたとき・音が再開したときに伝えればよい
+export function setLockScreenTime(time: { startedAt: number, endsAt: number } | null) {
   if (!('mediaSession' in navigator) || typeof navigator.mediaSession.setPositionState !== 'function') return
+  const duration = time ? (time.endsAt - time.startedAt) / 1000 : Infinity
+  const position = time ? Math.min(duration, Math.max(0, (Date.now() - time.startedAt) / 1000)) : 0
   try {
-    if (!progress || progress.durationMs <= 0) {
-      navigator.mediaSession.setPositionState()
-      return
-    }
-    const duration = progress.durationMs / 1000
-    const position = Math.min(duration, Math.max(0, progress.positionMs / 1000))
     navigator.mediaSession.setPositionState({ duration, position, playbackRate: 1 })
   } catch { /* 古いブラウザでは何もしない */ }
 }

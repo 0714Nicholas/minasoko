@@ -205,9 +205,10 @@ const fragmentShader = `
     vec3 col = lin(mix(body * (0.82 + 0.40 * crest), refl, clamp(fres, 0.0, 1.0)));
 
     // 海面に伸びる太陽と月の光の道（雲があれば弱い）
-    float clear = 1.0 - uClouds * 0.85;
-    col += lin(uSunCol) * glitter(normalize(vec3(uSunP, 1.0)), view, slope, spread) * fres * uSunOn * smoothstep(-0.02, 0.05, uSunP.y) * clear * 9.0;
-    col += lin(uMoonCol) * glitter(normalize(vec3(uMoonP, 1.0)), view, slope, spread) * fres * uMoonOn * smoothstep(-0.02, 0.05, uMoonP.y) * uMoonIllum * clear * (1.0 - uDay) * 3.0;
+    // 空がほとんど雲なら、もとの光が見えないので映らない。水平線から顔を出すまで（中心が、半径のぶんだけ下にあるあいだ）も映らない
+    float clear = (1.0 - uClouds * 0.85) * (1.0 - smoothstep(0.85, 1.0, uClouds));
+    col += lin(uSunCol) * glitter(normalize(vec3(uSunP, 1.0)), view, slope, spread) * fres * uSunOn * smoothstep(-0.0047, 0.05, uSunP.y) * clear * 9.0;
+    col += lin(uMoonCol) * glitter(normalize(vec3(uMoonP, 1.0)), view, slope, spread) * fres * uMoonOn * smoothstep(-0.0045, 0.05, uMoonP.y) * uMoonIllum * clear * (1.0 - uDay) * 3.0;
 
     // 白波：高い波の山で砕け、泡はしばらく残って薄れる。風の向きに、すじになってのびる
     float foam = b.a * smoothstep(-1.3, 1.0, a.r / max(uCrestAt.x, 0.02));
@@ -329,7 +330,7 @@ const fragmentShader = `
       col += uMoonCol * (0.04 + 0.96 * lit) * albedo * disc * uMoonOn * through * strength;
       // 月のまわりのにじみ（空気と目で散る光）。明るい月ほど、霧が濃いほど広く、昼の空では見えない
       float glow = exp(-dm / (mr * (4.0 + uFog * 6.0))) * 0.20 * uMoonIllum * uMoonIllum * (1.0 - day);
-      col += uMoonCol * glow * uMoonOn * step(-0.01, uMoonP.y) * (1.0 - cover * 0.6) * (1.0 - clamp(flakes, 0.0, 1.0));
+      col += uMoonCol * glow * uMoonOn * smoothstep(-0.0045, 0.0045, uMoonP.y) * (1.0 - cover * 0.6) * (1.0 - clamp(flakes, 0.0, 1.0));
     }
 
     gl_FragColor = vec4(col, uOpacity);
