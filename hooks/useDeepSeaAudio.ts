@@ -143,6 +143,11 @@ const CUE_DUCK = 0.5
 
 // 素の音で、海底でも残すピンクノイズの高さ
 const PLAIN_SEABED_HZ = 500
+// 海底に着いたら、1 分ほどかけてこの高さと大きさ（潜っているあいだを 1 として）まで静かにする。
+// 別の音には切り替えない（2026-12-24 に聴き比べて決めた。耳の感じで約 3 dB 小さい）
+const PLAIN_RESTING_HZ = 400
+const PLAIN_RESTING_LEVEL = 0.85
+const PLAIN_RESTING_TIME = 20 // 時定数（秒）。3 倍の 60 秒で、ほぼ着く
 
 export function useDeepSeaAudio(opts: {
   enabled: boolean,
@@ -699,10 +704,12 @@ export function useDeepSeaAudio(opts: {
     // 浮上の 1 分前から、海鳴りが少しずつ明るくなる（光の方へ戻っていく）
     // 素の音では、深くなると少しこもるだけにする（海底でも 500 Hz まで残す）
     const seabedFreq = plain ? PLAIN_SEABED_HZ : 100
-    const targetFreq = seabedFreq + (1 - progress) * (900 - seabedFreq) + surfaceRough * 500 + arcOutro * 700
+    const settling = plain && resting
+    const targetFreq = settling ? PLAIN_RESTING_HZ : seabedFreq + (1 - progress) * (900 - seabedFreq) + surfaceRough * 500 + arcOutro * 700
     // 休憩に入るときは、深いところの静けさから急に明るくならないよう、ゆっくり開く
-    pinkNoiseFilterRef.current.frequency.setTargetAtTime(targetFreq, now, arcOutro > 0 || resting ? 4.0 : 1.0)
-    pinkNoiseGainRef.current?.gain.setTargetAtTime(0.35 + surfaceRough * 0.2, now, resting ? 4.0 : 1.0)
+    pinkNoiseFilterRef.current.frequency.setTargetAtTime(targetFreq, now, settling ? PLAIN_RESTING_TIME : arcOutro > 0 || resting ? 4.0 : 1.0)
+    pinkNoiseGainRef.current?.gain.setTargetAtTime(
+      settling ? 0.35 * PLAIN_RESTING_LEVEL : 0.35 + surfaceRough * 0.2, now, settling ? PLAIN_RESTING_TIME : resting ? 4.0 : 1.0)
 
     // 海鳴りの満ち引き。集中ミックスでは小さくして、変化の少ない音にする。
     // 休憩中は約 11 秒と約 16 秒の波を重ねる。呼吸の合図にはせず、ただ寄せて返すだけにする

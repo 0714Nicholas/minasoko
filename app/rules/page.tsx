@@ -8,7 +8,7 @@ import { readDoc, renderRules, rulesStyles } from '@/components/RulesText'
 export const dynamic = 'force-static'
 
 export const metadata: Metadata = {
-  title: '決まり',
+  title: 'このアプリについて',
   description: 'みなそこの行き先や深さの決まり方と、使っているデータの出典。',
 }
 

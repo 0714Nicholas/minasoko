@@ -10,6 +10,7 @@ import { useWeather } from '@/hooks/useWeather'
 import { moonWord as moonWordFor } from '@/lib/scene/moonWord'
 import { seaPlace, seaPlaceParts } from '@/lib/scene/seaPlace'
 import { rememberShownSea } from '@/lib/scene/shownSea'
+import { diveLengthMs } from '@/lib/schedule/sinking'
 import { seaCondition } from '@/lib/weather/seaCondition'
 import { sunPosition } from '@/lib/weather/sun'
 import { moonState } from '@/lib/weather/moon'
@@ -83,6 +84,13 @@ const hudStyles = `
     display: flex; flex-direction: column; align-items: center;
     opacity: 0; pointer-events: none; transition: opacity 2.5s ease;
   }
+  /* 潜り始めの数秒だけ、「浮上する」が出る所に、出し方を書いておく */
+  .surface-hint {
+    position: absolute; left: 0; width: 100%; bottom: calc(100vh - 100dvh + 18dvh); margin: 0; padding: 0 20px;
+    text-align: center; font-size: 13px; line-height: 1.8; letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.62);
+    opacity: 0; transition: opacity 2s ease; pointer-events: none;
+  }
+  .surface-hint.is-shown { opacity: 1; }
   .surface-control.is-shown, .surface-control:has(:focus-visible) { opacity: 1; pointer-events: auto; transition-duration: 1.5s; }
   /* 暗い海の中で、文字だけが手前に浮かないよう、まわりの雪に近い淡さにする */
   .surface-control .surface-button { padding: 14px 44px; text-transform: none; color: rgba(255, 255, 255, 0.55); text-shadow: none; }
@@ -145,10 +153,12 @@ const hudStyles = `
   /* 窓は 3D 側で描く。ここは場所を空けるだけ */
   .window-slot { flex: 1 1 0; min-height: 130px; width: 100%; max-width: 600px; margin: 14px 0; }
   .sea-landing .landing-inner { gap: 0; }
-  .sea-landing .descend-beacon { margin: 18px 0 14px; padding: 14px 44px; text-transform: none; }
+  .sea-landing .descend-beacon { margin: 8px 0 2px; padding: 14px 44px; text-transform: none; }
   .sea-landing .descend-word { font-size: 20px; letter-spacing: 0.4em; margin-right: -0.4em; }
   .sea-landing .landing-link { margin-top: 14px; font-size: 11px; text-transform: none; }
-  .landing-links { display: flex; justify-content: center; flex-wrap: wrap; column-gap: 22px; }
+  /* 「潜る」の上と下の 1 行ずつ：何のアプリか、どのくらいかかるか */
+  .landing-note { margin: 0; text-align: center; font-size: 13px; line-height: 1.6; letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.82); text-shadow: 0 1px 3px rgba(2, 8, 16, 0.75), 0 0 22px rgba(2, 8, 16, 0.85); }
+  .landing-note.is-small { font-size: 12px; color: rgba(255, 255, 255, 0.7); }
   .data-credit { margin: 12px 0 0; font-size: 10px; letter-spacing: 0.04em; color: rgba(255, 255, 255, 0.58); text-shadow: 0 0 6px rgba(2, 5, 10, 0.9); }
   .data-credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
   /* 入口の画面では、ボタンを下にずらさず文章の流れの中に置く（ずらすと下のボタンに重なる） */
@@ -194,7 +204,8 @@ const hudStyles = `
     .nightly-title { font-size: 18px; line-height: 1.4; }
     .nightly-sub { font-size: 11px; }
     .window-slot { min-height: 110px; margin: 6px 0; }
-    .sea-landing .descend-beacon { margin: 10px 0 8px; padding: 10px 36px; }
+    .landing-note, .landing-note.is-small { font-size: 11px; }
+    .sea-landing .descend-beacon { margin: 2px 0 0; padding: 10px 36px; }
     .sea-landing .landing-link { margin-top: 4px; }
     .data-credit { margin-top: 6px; }
   }
@@ -223,7 +234,7 @@ function SeaPlaceText({ parts, after = '' }: { parts: [string, string], after?: 
 }
 
 // 天気の出典（OpenWeather の条件で、アプリの見える所に、この文で出すことが求められている）。
-// ほかのデータの出典は、決まりのページ（/rules#data）にまとめて書く
+// ほかのデータの出典は、「このアプリについて」のページ（/rules）にまとめて書く
 function DataCredit() {
   return (
     <p className="data-credit">
@@ -246,6 +257,8 @@ function EntranceStage({ sea, chosenAt, seaWord, moonWord, onDive, isLeaving }: 
   onDive: (button: HTMLElement) => void
   isLeaving: boolean
 }) {
+  // その海の深さで決まる、海底に着くまでの長さ（いちばん浅い海で 1 分弱、深い海で 36 分ほど）
+  const minutesToSeabed = Math.max(1, Math.round(diveLengthMs(sea.seabedDepth) / 60_000))
   return (
     <div aria-hidden={isLeaving} className="landing-stage sea-landing" style={{ opacity: isLeaving ? 0 : 1 }}>
       <div className="nightly font-mincho">
@@ -264,6 +277,9 @@ function EntranceStage({ sea, chosenAt, seaWord, moonWord, onDive, isLeaving }: 
       <div className="window-slot" aria-hidden="true" />
 
       <div className="landing-inner">
+        <p className="landing-note font-mincho">
+          <span className="phrase">海の中で集中したり</span><span className="phrase">休んだりするアプリです</span>
+        </p>
         <button
           type="button"
           className={`descend-beacon in-flow ${isLeaving ? 'is-leaving' : ''}`}
@@ -272,10 +288,11 @@ function EntranceStage({ sea, chosenAt, seaWord, moonWord, onDive, isLeaving }: 
         >
           <span className="descend-word font-mincho">潜る</span>
         </button>
-        <div className="landing-links">
-          <a className="hud-btn landing-link" href="/rules" onClick={() => rememberShownSea(chosenAt)}><span className="font-mincho">決まり</span></a>
-          <a className="hud-btn landing-link" href="/rules#data" onClick={() => rememberShownSea(chosenAt)}><span className="font-mincho">データの出典</span></a>
-        </div>
+        <p className="landing-note is-small font-mincho">
+          <span className="phrase">この海の深さなら</span><span className="phrase">約{minutesToSeabed}分で海底に着きます</span><br />
+          <span className="phrase">途中で浮上しても</span><span className="phrase">長く居てもかまいません</span>
+        </p>
+        <a className="hud-btn landing-link" href="/rules" onClick={() => rememberShownSea(chosenAt)}><span className="font-mincho">このアプリについて</span></a>
         <DataCredit />
       </div>
     </div>
