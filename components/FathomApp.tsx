@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DIVE_MOMENT_SECONDS, EMERGE_SECONDS, ENTRY_AT } from '@/components/scene/SurfaceView'
-import { emitSeaEvent } from '@/lib/scene/seaEvents'
 import { SLEEP_MINUTES, SurfaceControl } from '@/components/SurfaceControl'
 import { DeepSeaCanvas } from '@/components/scene/DeepSeaCanvas'
 import { DEFAULT_MASTER_VOLUME, useDeepSeaAudio } from '@/hooks/useDeepSeaAudio'
@@ -550,11 +549,8 @@ export function FathomApp() {
   const [divePulse, setDivePulse] = useState(0)
   const startDiveMoment = useCallback(() => {
     setDivePulse((p) => p + 1)
-    // 水に入る時刻に、水の音と、体のまわりの空気が泡になって昇るのを合わせる
-    window.setTimeout(() => {
-      triggerSubmerge()
-      emitSeaEvent({ type: 'entry', count: 60 })
-    }, DIVE_MOMENT_SECONDS * 1000 * ENTRY_AT)
+    // 水に入る時刻に、水の音を合わせる
+    window.setTimeout(triggerSubmerge, DIVE_MOMENT_SECONDS * 1000 * ENTRY_AT)
   }, [triggerSubmerge])
 
   const currentPortName = sea.port.name

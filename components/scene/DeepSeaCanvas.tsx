@@ -11,7 +11,7 @@ import { MarineSnow } from './MarineSnow'
 import { SeabedFloor } from './SeabedFloor'
 import { OFFSHORE } from '@/lib/scene/offshoreData'
 import { SurfaceLight } from './SurfaceLight'
-import { EntryBubbles, SoundBubbles } from './SoundVisuals'
+import { SoundBubbles } from './SoundVisuals'
 import type { UnderwaterLight } from '@/lib/scene/light'
 
 export interface DeepSeaCanvasProps {
@@ -177,9 +177,6 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
 
           {/* 泡の音には、泡が見える（光を受けて見えるものなので、暗いところでは見えない）。音そのものに色は付けない */}
           <SoundBubbles lightLevel={lightLevel} lightColor={lightColor} />
-          {/* 水に入った瞬間の泡 */}
-          <EntryBubbles lightLevel={lightLevel} lightColor={lightColor} sinkSpeed={props.sinkSpeed ?? 0} />
-
 
           <MarineSnow
             windSpeed={props.windSpeed || 0}
