@@ -13,30 +13,37 @@ type PlaybackHandlers = {
 
 let keepAlive: HTMLAudioElement | null = null
 
-// 1 秒の無音 WAV（8kHz・16bit・モノラル）
+// 無音の長さ。1 秒を繰り返すと、毎秒はじめに戻るので、iPhone のロック画面の時間が進まない。
+// 潜っているあいだに終わりが来ない長さにする
+const SILENCE_SECONDS = 6 * 60 * 60
+
+// 無音の WAV（8kHz・8bit・モノラル）。1 分の無音を 1 つだけ作って並べるので、6 時間ぶんのメモリは使わない
 function createSilentWavUrl(): string {
   const sampleRate = 8000
-  const dataSize = sampleRate * 2
-  const view = new DataView(new ArrayBuffer(44 + dataSize))
+  const dataSize = sampleRate * SILENCE_SECONDS
+  const header = new DataView(new ArrayBuffer(44))
   const writeText = (offset: number, text: string) => {
-    for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i))
+    for (let i = 0; i < text.length; i++) header.setUint8(offset + i, text.charCodeAt(i))
   }
 
   writeText(0, 'RIFF')
-  view.setUint32(4, 36 + dataSize, true)
+  header.setUint32(4, 36 + dataSize, true)
   writeText(8, 'WAVE')
   writeText(12, 'fmt ')
-  view.setUint32(16, 16, true)
-  view.setUint16(20, 1, true) // PCM
-  view.setUint16(22, 1, true) // モノラル
-  view.setUint32(24, sampleRate, true)
-  view.setUint32(28, sampleRate * 2, true)
-  view.setUint16(32, 2, true)
-  view.setUint16(34, 16, true)
+  header.setUint32(16, 16, true)
+  header.setUint16(20, 1, true) // PCM
+  header.setUint16(22, 1, true) // モノラル
+  header.setUint32(24, sampleRate, true)
+  header.setUint32(28, sampleRate, true)
+  header.setUint16(32, 1, true)
+  header.setUint16(34, 8, true)
   writeText(36, 'data')
-  view.setUint32(40, dataSize, true)
+  header.setUint32(40, dataSize, true)
 
-  return URL.createObjectURL(new Blob([view.buffer], { type: 'audio/wav' }))
+  // 8bit の WAV では、0 ではなく 128 が無音
+  const minute = new Blob([new Uint8Array(sampleRate * 60).fill(128)])
+  const minutes = Array<Blob>(SILENCE_SECONDS / 60).fill(minute)
+  return URL.createObjectURL(new Blob([header.buffer, ...minutes], { type: 'audio/wav' }))
 }
 
 function getKeepAlive(): HTMLAudioElement {
@@ -93,15 +100,24 @@ export function setNowPlaying(info: { title: string, album?: string }) {
   })
 }
 
+// 潜り直したとき、ロック画面の時間を 0 から数え直す
+export function restartLockScreenClock() {
+  if (keepAlive) keepAlive.currentTime = 0
+}
+
 // ロック画面の再生バー。時間を決めた人には、知らせるまでの進み具合を出す。
-// 決めていないときは「終わりのない音」と伝えて、長さを出さない。
-// 何も伝えないと、裏で流している 1 秒の無音の長さ（0:00 / -0:01）が出てしまう。
-// 再生中は端末が自分で進めるので、時間を決めたとき・やめたとき・音が再開したときに伝えればよい
+// 決めていないときは何も伝えない。裏で流している無音の時間、つまり潜ってからの時間がそのまま出る。
+// （長さに Infinity を伝えても、iPhone の表示は前の長さのまま変わらない）
+// 再生中は端末が自分で進めるので、時間を決めたとき・やめたとき・音が止まったり再開したりしたときに伝えればよい
 export function setLockScreenTime(time: { startedAt: number, endsAt: number } | null) {
   if (!('mediaSession' in navigator) || typeof navigator.mediaSession.setPositionState !== 'function') return
-  const duration = time ? (time.endsAt - time.startedAt) / 1000 : Infinity
-  const position = time ? Math.min(duration, Math.max(0, (Date.now() - time.startedAt) / 1000)) : 0
   try {
+    if (!time) {
+      navigator.mediaSession.setPositionState()
+      return
+    }
+    const duration = (time.endsAt - time.startedAt) / 1000
+    const position = Math.min(duration, Math.max(0, (Date.now() - time.startedAt) / 1000))
     navigator.mediaSession.setPositionState({ duration, position, playbackRate: 1 })
   } catch { /* 古いブラウザでは何もしない */ }
 }

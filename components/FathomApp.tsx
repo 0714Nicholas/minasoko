@@ -19,7 +19,7 @@ import type { FathomPort } from '@/lib/scene/ports'
 import { underwaterLight } from '@/lib/scene/light'
 import { loadSeaColour, type SeaColour } from '@/lib/scene/seaColour'
 import { SITE_NAME } from '@/lib/site'
-import { setLockScreenTime, setNowPlaying } from '@/lib/audio/backgroundPlayback'
+import { restartLockScreenClock, setLockScreenTime, setNowPlaying } from '@/lib/audio/backgroundPlayback'
 import { useOwnDive, type OwnDive } from '@/hooks/useOwnDive'
 import { useDiveLog } from '@/hooks/useDiveLog'
 import { useDiveNotifications } from '@/hooks/useDiveNotifications'
@@ -61,9 +61,10 @@ const hudStyles = `
     text-shadow: none;
   }
 
-  /* iPhone の時計や切り欠きに重ならないための余白（ふつうの画面では 0） */
+  /* iPhone の時計や切り欠きに重ならないための余白（ふつうの画面では 0）。
+     時計を読みやすくするぼかしが、時計の少し下まで届くので、上はもう 24px 空ける */
   .scene-root {
-    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-top: calc(env(safe-area-inset-top, 0px) + min(24px, env(safe-area-inset-top, 0px)));
     --safe-left: env(safe-area-inset-left, 0px);
     --safe-right: env(safe-area-inset-right, 0px);
   }
@@ -517,9 +518,9 @@ export function FathomApp() {
     if (audio.running) setNowPlaying({ title: nowPlayingTitle, album: nowPlayingAlbum })
   }, [audio.running, nowPlayingTitle, nowPlayingAlbum])
 
-  // ロック画面の再生バー：時間を決めたときだけ、知らせるまでの進み具合。決めていないときは、長さを出さない
+  // ロック画面の再生バー：時間を決めたときは、知らせるまでの進み具合。決めていないときは、潜ってからの時間
   useEffect(() => {
-    if (!audio.running) return
+    if (!audio.running && !cue) return
     setLockScreenTime(cue ? { startedAt: cue.at - cue.minutes * 60_000, endsAt: cue.at } : null)
   }, [audio.running, cue])
 
@@ -578,6 +579,7 @@ export function FathomApp() {
     clearRiseTimers()
     setVolume(DEFAULT_MASTER_VOLUME, 0.3)
     setBeaconTop(button.getBoundingClientRect().top - (hudRef.current?.getBoundingClientRect().top ?? 0))
+    restartLockScreenClock()
     leaveLanding()
     startDive()
     beginDescent()
