@@ -38,7 +38,7 @@ export function snowFraction(depthM: number): number {
 
 export function MarineSnow({
   windSpeed = 0, windDeg = 0, viewAzimuth = 90,
-  resonancePulse = 0, lightLevel = 1, lightColor = null, lightLux = null, chlorophyll, depthM = null, sinkSpeed = 0, riseSpeed = 0, landing = 0, divePulse = 0, entrySeconds = 0,
+  resonancePulse = 0, lightLevel = 1, lightColor = null, lightLux = null, chlorophyll, depthM = null, lamp = 1, sinkSpeed = 0, riseSpeed = 0, landing = 0, divePulse = 0, entrySeconds = 0,
 }: {
   /** 海面の風の速さ（m/秒）と、吹いてくる向き（度、北が 0） */
   windSpeed?: number, windDeg?: number,
@@ -55,6 +55,8 @@ export function MarineSnow({
   chlorophyll?: number,
   /** いまの水深（m）。潜っていないときは null */
   depthM?: number | null,
+  /** 灯りの明るさ 0..1（lib/scene/seaLights.ts） */
+  lamp?: number,
   /** いまの沈む速さ（m/秒） */
   sinkSpeed?: number,
   /** 浮上しているときの見かけの速さ（m/秒）。雪は、この速さで下へ流れる */
@@ -73,6 +75,7 @@ export function MarineSnow({
   const skipped = useRef(0)
   // 潜り始めの時刻。水に入った勢いを、雪の流れに出すのに使う
   const dived = useRef({ pulse: divePulse, at: -Infinity })
+  const shownLamp = useRef(1)
   // 海底の近くの流れで、横へ流れた長さ（m）
   const drift = useRef(0)
 
@@ -305,7 +308,8 @@ export function MarineSnow({
       const lit = lightLux != null && depthM != null
       mat.uniforms.uLit.value = lit ? 1 : 0
       mat.uniforms.uAmbientLux.value = lightLux ?? 0
-      mat.uniforms.uLampCandela.value = LAMP_CANDELA
+      shownLamp.current += (lamp - shownLamp.current) * Math.min(1, delta * 1.5)
+      mat.uniforms.uLampCandela.value = LAMP_CANDELA * Math.max(0, shownLamp.current - 0.002)
       mat.uniforms.uLampShare.value = lit ? lampShare(lightLux ?? 0, depth) : 0
       // 見上げて昇るときは、明るい水面を背にするので、浅いほど粒は見えなくなる
       const against = riseSpeed > 0 ? THREE.MathUtils.smoothstep(depth, 3, 45) * 0.85 + 0.15 : 1

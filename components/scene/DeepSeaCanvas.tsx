@@ -10,6 +10,8 @@ import type { SeaColour } from '@/lib/scene/seaColour'
 import { MarineSnow } from './MarineSnow'
 import { SeabedFloor } from './SeabedFloor'
 import { LampGlow } from './LampGlow'
+import { SeaLights } from './SeaLights'
+import { lampOn } from '@/lib/scene/seaLights'
 import { OFFSHORE } from '@/lib/scene/offshoreData'
 import { SurfaceLight } from './SurfaceLight'
 import { SoundBubbles } from './SoundVisuals'
@@ -137,6 +139,8 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
   const gaze = useRef<GazeRef['current']>({ pitch: 0, seaBody: [0, 0, 0] })
   const lightLevel = props.light ? props.light.level : 1
   const lightColor = props.light ? props.light.color : null
+  // 沈む途中で灯りを消す。浮上ではつけたまま
+  const lamp = (props.riseSpeed ?? 0) > 0 ? 1 : lampOn(props.depthM ?? null, props.seabed?.depthM ?? null)
   return (
     <div style={{ position: 'absolute', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 0 }}>
       <Canvas
@@ -187,6 +191,7 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             lightLux={props.light?.lux ?? null}
             chlorophyll={props.seaColour?.chlorophyll}
             depthM={props.depthM ?? null}
+            lamp={lamp}
             sinkSpeed={props.sinkSpeed ?? 0}
             riseSpeed={props.riseSpeed ?? 0}
             landing={props.landing ?? 0}
@@ -217,6 +222,15 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             lightLux={props.light?.lux ?? null}
             chlorophyll={props.seaColour?.chlorophyll}
             landing={props.landing ?? 0}
+            lamp={lamp}
+          />
+          {/* 灯りが消えているあいだ、自分に当たった生き物が光る */}
+          <SeaLights
+            gaze={gaze}
+            depthM={props.depthM ?? null}
+            sinkSpeed={props.sinkSpeed ?? 0}
+            lamp={lamp}
+            chlorophyll={props.seaColour?.chlorophyll}
           />
 
           {/* 海面の眺め。水面にいるあいだは水の中のものを覆い、潜ると水を抜けて消える。見ている向きも、ここで決める */}
