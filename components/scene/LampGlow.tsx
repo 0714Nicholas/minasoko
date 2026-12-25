@@ -13,12 +13,14 @@ const GLOW_LIGHT = 0.02
 /** 海底では、照らされた海底が主役なので弱める */
 const ON_SEABED = 0.5
 
-export function LampGlow({ depthM, lightLux, chlorophyll, landing = 0 }: {
+export function LampGlow({ depthM, lightLux, chlorophyll, landing = 0, lamp = 1 }: {
   /** いまの水深（m）。潜っていないときは null */
   depthM: number | null
   /** まわりの光の量（lux）。分からないときは null */
   lightLux: number | null
   chlorophyll?: number
+  /** 灯りの明るさ 0..1 */
+  lamp?: number
   /** 着地の進み具合 0..1 */
   landing?: number
 }) {
@@ -61,7 +63,7 @@ export function LampGlow({ depthM, lightLux, chlorophyll, landing = 0 }: {
     const mesh = ref.current
     if (!mesh) return
     const target = depthM == null || lightLux == null ? 0
-      : lampShare(lightLux, depthM) * (1 + (ON_SEABED - 1) * landing * landing)
+      : lampShare(lightLux, depthM) * lamp * (1 + (ON_SEABED - 1) * landing * landing)
     // 水深は 1 秒ごとにしか届かないので、少しずつ合わせる
     shown.current += (target - shown.current) * Math.min(1, delta * 1.5)
     if (depthM == null) shown.current = 0

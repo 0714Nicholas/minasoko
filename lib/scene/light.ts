@@ -220,6 +220,13 @@ export function lampGlow(chlorophyll: number = TYPICAL_CHLOROPHYLL): { luminance
   return { luminance: xyz[1], color: screenColour(xyz) }
 }
 
+/** 生き物の光の色。peakNm にいちばん強い光が、水の中を distanceM 進んで目に届いたもの（いちばん明るい成分を 1） */
+export function flashColour(peakNm: number, distanceM: number, chlorophyll: number = TYPICAL_CHLOROPHYLL): [number, number, number] {
+  const KD = chlorophyll === TYPICAL_CHLOROPHYLL ? KD_TYPICAL : kdOf(chlorophyll)
+  const spec = LAMBDAS.map((l, k) => Math.exp(-(((l - peakNm) / 38) ** 2)) * Math.exp(-KD[k] * distanceM))
+  return screenColour(toXYZ(spec) as [number, number, number])
+}
+
 /** 灯りから 3 m 先の明るさ（lux）。まわりがこれより暗くなると、灯りのほうが目立ってくる */
 export const LAMP_NEAR_LUX = LAMP_CANDELA / 9
 /** 目に入る景色のうち、灯りがどれだけ主役か 0..1。水面の近くでは 0（潜る瞬間の景色を変えない） */
