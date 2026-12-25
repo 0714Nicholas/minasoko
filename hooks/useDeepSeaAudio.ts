@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { pauseBackgroundPlayback, restoreBackgroundPlayback, startBackgroundPlayback } from '@/lib/audio/backgroundPlayback'
 import { weatherToSound } from '@/lib/weather/seaCondition'
 import { warmSpacePanner, createSpacePanner, glide, placeAt, surfaceHeight } from '@/lib/audio/space'
+import { cueClip, loadCueClip, strikeWhale } from '@/lib/audio/cueSound'
 import { diveSound, loadPassageClips, passageReady, riseSound, type PassageParts } from '@/lib/audio/passageSound'
 import { pinkNoiseBuffer, prepareNoise, reverbBuffer } from '@/lib/audio/preparedNoise'
 import { chordAt, midiToHz, seaKey } from '@/lib/audio/harmony'
@@ -97,7 +98,7 @@ function ringBowl(ctx: AudioContext, dest: AudioNode, at: number, f0: number, pa
   return lastStop
 }
 
-// 決めた時間を知らせる鉢の音：何秒後に、どの大きさで打つか
+// 決めた時間を知らせる音：何秒後に、どの大きさで打つか
 const CUE_STRIKES = [
   { after: 0, level: 0.8 },
   { after: 6, level: 1.2 },
@@ -105,6 +106,21 @@ const CUE_STRIKES = [
 ]
 // そのあいだの海の音の大きさ（ふだんを 1 として）
 const CUE_DUCK = 0.5
+// クジラの音の大きさ（大きさ 1 で打つとき）。聴き比べて選んだものに合わせた
+const CUE_WHALE = 0.32
+
+// 素の音のピンクノイズの広がり（2026-12-25 に聴き比べて選んだ）。
+// まわり一面から来る音は、低いほど両耳に同じように届く。だから低い音は左右で同じにし、高くなるほど別々にする。
+// 左右で違う分（side）を SIDE_HZ より下で弱め、そのぶん左右で同じ分（mid）を MID_HZ より下で足して、音色は変えない
+const PLAIN_SIDE_HZ = 300
+const PLAIN_SIDE_Q = -6
+const PLAIN_MID_HZ = 475
+// 耳にほとんど聞こえない低さ。音の力の 4 割以上を占めていたので切る
+const PLAIN_LOWEST_HZ = 30
+// こもらせる所に、ふくらみを作らない形（Q は dB）
+const FLAT_Q = -3.01
+// 上の 2 つで小さく聞こえる分（約 2.8 dB）を戻す
+const PLAIN_LEVEL = 1.37
 
 // 素の音で、海底でも残すピンクノイズの高さ
 const PLAIN_SEABED_HZ = 500
@@ -204,6 +220,7 @@ export function useDeepSeaAudio(opts: {
   // 次に音を作るときに立体音にするか／いま鳴っている音が立体音か
   const spatialRef = useRef(opts.spatial ?? true)
   const spatialActiveRef = useRef(false)
+  const plainActiveRef = useRef(plain)
   const surfacePannersRef = useRef<SurfacePanner[]>([])
   const dropPoolRef = useRef<PannerNode[]>([])
   // ユーザーが再生を望んでいるか（画面に戻ったときに再開してよいかの判断に使う）
@@ -263,6 +280,7 @@ export function useDeepSeaAudio(opts: {
   useEffect(() => prepareNoise(), [])
   // 水に入るときと水面に出るときの音も、先に読み込んでおく
   useEffect(() => (plain ? loadPassageClips() : undefined), [plain])
+  useEffect(() => (plain ? loadCueClip() : undefined), [plain])
 
   const initAudio = useCallback(() => {
     if (ctxRef.current) return
@@ -282,6 +300,7 @@ export function useDeepSeaAudio(opts: {
     ctxRef.current = ctx
     const spatial = spatialRef.current
     spatialActiveRef.current = spatial
+    plainActiveRef.current = plainRef.current
 
     // 🚨 スピーカー直前のリミッター。解放の瞬間に音が重なっても 1.0 を超えて割れないようにする
     const limiter = ctx.createDynamicsCompressor()
@@ -361,11 +380,50 @@ export function useDeepSeaAudio(opts: {
       trim.connect(dest)
       return trim
     }
-    const noiseSrc: AudioNode = spatial ? wideNoise([0, 5.2, 11.5, 19.7]) : loopSource(noiseBuffer, 0)
+    const makeFilter = (type: BiquadFilterType, hz: number, q: number, gain = 0) => {
+      const filter = ctx.createBiquadFilter()
+      filter.type = type
+      filter.frequency.value = hz
+      filter.Q.value = q
+      filter.gain.value = gain
+      return filter
+    }
+    // 素の音のピンクノイズ：左 = mid + side、右 = mid − side
+    const surroundNoise = () => {
+      const two = (a: number, b: number, into: AudioNode) => {
+        loopSource(noiseBuffer, a).connect(into)
+        loopSource(noiseBufferB, b).connect(into)
+      }
+      const mid = makeFilter('lowshelf', PLAIN_MID_HZ, 0, 10 * Math.log10(2))
+      const side = makeFilter('highpass', PLAIN_SIDE_HZ, PLAIN_SIDE_Q)
+      two(0, 5.2, mid)
+      two(11.5, 19.7, side)
+      const flipped = ctx.createGain()
+      flipped.gain.value = -1
+      side.connect(flipped)
+      const merger = ctx.createChannelMerger(2)
+      mid.connect(merger, 0, 0)
+      side.connect(merger, 0, 0)
+      mid.connect(merger, 0, 1)
+      flipped.connect(merger, 0, 1)
+      const trim = ctx.createGain()
+      trim.gain.value = 0.5 // 2 本のループと、mid・side を足した分の音量を戻す
+      merger.connect(trim)
+      return trim
+    }
+    let noiseSrc: AudioNode = !spatial ? loopSource(noiseBuffer, 0) : plainRef.current ? surroundNoise() : wideNoise([0, 5.2, 11.5, 19.7])
+    if (plainRef.current) {
+      const lowest = makeFilter('highpass', PLAIN_LOWEST_HZ, FLAT_Q)
+      const level = ctx.createGain()
+      level.gain.value = PLAIN_LEVEL
+      noiseSrc.connect(lowest).connect(level)
+      noiseSrc = level
+    }
 
     const noiseFilter = ctx.createBiquadFilter()
     noiseFilter.type = 'lowpass'
     noiseFilter.frequency.value = 1000 
+    if (plainRef.current) noiseFilter.Q.value = FLAT_Q
     pinkNoiseFilterRef.current = noiseFilter
     
     const noiseGain = ctx.createGain()
@@ -589,6 +647,8 @@ export function useDeepSeaAudio(opts: {
     spatialRef.current = on
     if (ctxRef.current && spatialActiveRef.current !== on) rebuildAudio()
   }, [rebuildAudio])
+  // 素の音かどうかで、ピンクノイズの作り方が違う（聴き比べのページで切り替えたとき）
+  useEffect(() => { if (ctxRef.current && plainActiveRef.current !== plain) rebuildAudio() }, [plain, rebuildAudio])
 
   // 消していく音量を、いまの時刻に合わせて音の時計に置く。画面を消して JavaScript が止まっても、音は決めたとおり消えていく
   const placeFade = useCallback(() => {
@@ -1238,10 +1298,10 @@ export function useDeepSeaAudio(opts: {
     window.setTimeout(() => { bowlOut.disconnect(); send.disconnect() }, (end - now + 1) * 1000)
   }, [])
 
-  // 決めた時刻に、鉢の音を 3 回鳴らす（CUE_STRIKES）。
+  // 決めた時刻に、クジラの音を 3 回鳴らす（CUE_STRIKES）。録音を読み込めていないときと、前の音のときは、鉢の音にする。
   // スマホの画面を消すと JavaScript は止まることがあるが、音の時計は進むので、決めた時点で先の時刻に置いておく
   const cueAtRef = useRef<number | null>(null)
-  const cueRef = useRef<{ ctx: AudioContext, at: number, stop: () => void } | null>(null)
+  const cueRef = useRef<{ ctx: AudioContext, at: number, clip: AudioBuffer | null, stop: () => void } | null>(null)
   // いま鳴っている（鳴り終えたものも含む）知らせの音を、途中で引かせる
   const hushCueRef = useRef<(() => void) | null>(null)
   const placeCue = useCallback(() => {
@@ -1256,8 +1316,9 @@ export function useDeepSeaAudio(opts: {
     }
     const target = cueAtRef.current
     const at = ctx && target != null ? ctx.currentTime + Math.max(0.1, (target - Date.now()) / 1000) : null
-    // 電話などで音の時計が止まっていたぶんだけ、ずれる。ずれたら置き直す
-    if (placed && at != null && placed.ctx === ctx && Math.abs(placed.at - at) < 0.5) return
+    const clip = plainRef.current ? cueClip() : null
+    // 電話などで音の時計が止まっていたぶんだけ、ずれる。ずれたときと、録音があとから読み込めたときは、置き直す
+    if (placed && at != null && placed.ctx === ctx && placed.clip === clip && Math.abs(placed.at - at) < 0.5) return
     placed?.stop()
     cueRef.current = null
     const master = masterGainRef.current
@@ -1266,18 +1327,24 @@ export function useDeepSeaAudio(opts: {
     const duck = duckRef.current
     if (!ctx || at == null || ctx.state !== 'running' || !cueBus || !duck || !reverb) return
     const out = ctx.createGain()
-    if (spatialActiveRef.current) out.connect(createSpacePanner(ctx, { x: 0, y: 1, z: -2.5 })).connect(cueBus)
-    else out.connect(cueBus)
     const send = ctx.createGain()
-    send.gain.value = 0.6
-    out.connect(send).connect(reverb)
-    // 低すぎるとスマホのスピーカーでは聞こえないので、主音の 3 倍の高さにする。
     // 1 回だと、集中している人は気づきにくい。驚かないよう小さめから始めて、少しずつ大きくする
-    CUE_STRIKES.forEach(({ after, level }) => ringBowl(ctx, out, at + after, tonicHzRef.current * 3, [
-      [1, 0.13 * level, 9.0],
-      [2.76, 0.05 * level, 5.0],
-      [5.4, 0.01 * level, 2.2],
-    ]))
+    if (clip) {
+      // 広がりと響きは、録音のほうに入っている
+      out.connect(cueBus)
+      CUE_STRIKES.forEach(({ after, level }) => strikeWhale(ctx, out, clip, at + after, CUE_WHALE * level))
+    } else {
+      if (spatialActiveRef.current) out.connect(createSpacePanner(ctx, { x: 0, y: 1, z: -2.5 })).connect(cueBus)
+      else out.connect(cueBus)
+      send.gain.value = 0.6
+      out.connect(send).connect(reverb)
+      // 低すぎるとスマホのスピーカーでは聞こえないので、主音の 3 倍の高さにする
+      CUE_STRIKES.forEach(({ after, level }) => ringBowl(ctx, out, at + after, tonicHzRef.current * 3, [
+        [1, 0.13 * level, 9.0],
+        [2.76, 0.05 * level, 5.0],
+        [5.4, 0.01 * level, 2.2],
+      ]))
+    }
     // 鳴っているあいだだけ、海の音を下げる。画面を消していても動くよう、これも音の時計で先に置いておく
     const last = at + CUE_STRIKES[CUE_STRIKES.length - 1].after
     const duckFrom = Math.max(ctx.currentTime, at - 1.5)
@@ -1289,6 +1356,7 @@ export function useDeepSeaAudio(opts: {
     cueRef.current = {
       ctx,
       at,
+      clip,
       stop: () => {
         const now = ctx.currentTime
         out.gain.setTargetAtTime(0, now, 0.4)
