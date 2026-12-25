@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
-import { LAMP_BEAM_DEG, LAMP_CANDELA, LAMP_TABLE_SIZE, LAMP_TABLE_STEP_M, lampTable, type UnderwaterLight } from '@/lib/scene/light'
+import { LAMP_BEAM_GLSL, LAMP_CANDELA, LAMP_TABLE_SIZE, LAMP_TABLE_STEP_M, lampShare, lampTable, type UnderwaterLight } from '@/lib/scene/light'
 import { colourVision, eyeLevel } from '@/lib/scene/sky'
 import type { GazeRef } from '@/lib/scene/gaze'
 import { bakeRelief, createRelief, RELIEF_SLOPE, RELIEF_TILE_M } from '@/lib/scene/seabedRelief'
@@ -51,7 +51,7 @@ const siltShader = `
   uniform float uColour;
   uniform float uFade;
   varying vec2 vNdc;
-
+  ${LAMP_BEAM_GLSL}
   float hash(vec3 p) { p = fract(p * vec3(0.1031, 0.1130, 0.1370)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
   float noise(vec3 p) {
     vec3 i = floor(p), f = fract(p);
@@ -81,7 +81,7 @@ const siltShader = `
     float at = begin + stride * hash(vec3(gl_FragCoord.xy, floor(mod(uSince * 60.0, 64.0))));
     float swell = pow(reach / 3.0, 0.55);   // 広がるにつれて、模様も大きくなる
     float cosA = -v.z;
-    float beam = smoothstep(${Math.cos(((LAMP_BEAM_DEG / 2 + 5) * Math.PI) / 180).toFixed(4)}, ${Math.cos(((LAMP_BEAM_DEG / 2 - 5) * Math.PI) / 180).toFixed(4)}, cosA);
+    float beam = lampBeam(cosA);
     float left = 1.0;
     vec3 sum = vec3(0.0);
     for (int i = 0; i < STEPS; i++) {
@@ -210,6 +210,7 @@ export function SeabedFloor({ gaze, depthM, seabedM, sinkSpeed = 0, riseSpeed = 
       uniform sampler2D uRelief;
       uniform vec3 uPlace;     // どの部分を敷くか（位置と向き）
       uniform float uRipple;   // 砂の筋の強さ 0..1
+      ${LAMP_BEAM_GLSL}
 
       vec4 relief(vec2 m, float turn, float scale) {
         float c = cos(turn), s = sin(turn);
@@ -245,7 +246,7 @@ export function SeabedFloor({ gaze, depthM, seabedM, sinkSpeed = 0, riseSpeed = 
         vec3 n = normalize(normalize(vNormal) - vRight * slope.x - vAhead * slope.y);
         // 自分の灯り：目の所から、見ている向き（画面の奥）を照らす
         float cosA = -vView.z / max(d, 1e-4);
-        float beam = smoothstep(${Math.cos(((LAMP_BEAM_DEG / 2 + 5) * Math.PI) / 180).toFixed(4)}, ${Math.cos(((LAMP_BEAM_DEG / 2 - 5) * Math.PI) / 180).toFixed(4)}, cosA);
+        float beam = lampBeam(cosA);
         // 光の当たらない斜面にも、水で散った光が少し回り込む
         float facing = dot(n, toEye);
         float incidence = 0.5 * (facing + sqrt(facing * facing + 0.012));
@@ -384,7 +385,8 @@ export function SeabedFloor({ gaze, depthM, seabedM, sinkSpeed = 0, riseSpeed = 
     const centreLux = (LAMP_CANDELA * Math.sin(Math.max(0.01, pitch)) / (reach * reach)) * kept
     const adapt = Math.max((SEABED_ALBEDO * Math.max(centreLux, ambientLux)) / Math.PI, 1e-9)
     u.uAdapt.value = adapt
-    u.uGain.value = Math.pow(eyeLevel(adapt), 2.8) * 0.75
+    // 灯りだけで見る海底は、まわりの暗さが残るように、少し抑えて見せる（作り手が決めた値）
+    u.uGain.value = Math.pow(eyeLevel(adapt), 2.8) * 0.75 * (1 - 0.3 * lampShare(ambientLux, seabedM))
     u.uColour.value = colourVision(adapt)
     if (scene.background instanceof THREE.Color) (u.uWater.value as THREE.Color).copy(scene.background)
 

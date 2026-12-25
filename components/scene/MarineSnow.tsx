@@ -4,7 +4,7 @@ import { useEffect, useRef, useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { orbitRadius, swellFromWind } from '@/lib/scene/swell'
-import { LAMP_BEAM_DEG, LAMP_CANDELA, LAMP_TABLE_SIZE, LAMP_TABLE_STEP_M, LIGHT_BRIGHT_LOG, LIGHT_DARK_LOG, lampTable } from '@/lib/scene/light'
+import { LAMP_BEAM_DEG, LAMP_BEAM_GLSL, LAMP_CANDELA, LAMP_NEAR_LUX, LAMP_TABLE_SIZE, LAMP_TABLE_STEP_M, LIGHT_BRIGHT_LOG, LIGHT_DARK_LOG, lampShare, lampTable } from '@/lib/scene/light'
 
 // 雪（マリンスノー）の動きは、本当のものだけで決める（docs/rules-draft.md「雪の動き」）。
 // - 上下：自分が沈むぶんだけ、雪は上へ流れて見える（1 画面単位 = 1 m）。海底に着けば止まる。
@@ -108,12 +108,14 @@ export function MarineSnow({
       uLit: { value: 0 },
       uAmbientLux: { value: 0 },
       uLampCandela: { value: 0 },
+      uLampShare: { value: 0 },
       uLampTable: { value: Array.from({ length: LAMP_TABLE_SIZE }, () => new THREE.Vector4(1, 1, 1, 1)) },
     },
     vertexShader: `
       uniform float uLit;
       uniform float uAmbientLux;
       uniform float uLampCandela;
+      uniform float uLampShare;
       uniform vec4 uLampTable[${LAMP_TABLE_SIZE}];
       uniform vec3 uColor;
       uniform float uBlast;
@@ -131,7 +133,7 @@ export function MarineSnow({
       varying float vAlpha;
       varying float vPx;
       varying vec2 vShape;
-
+      ${LAMP_BEAM_GLSL}
       void main() {
         vec3 pos = position;
 
@@ -184,13 +186,15 @@ export function MarineSnow({
         vColor = uColor;
         if (uLit > 0.5) {
           float cosA = -mvPosition.z / max(d, 1e-4);
-          float beam = smoothstep(${Math.cos(((LAMP_BEAM_DEG / 2 + 5) * Math.PI) / 180).toFixed(4)}, ${Math.cos(((LAMP_BEAM_DEG / 2 - 5) * Math.PI) / 180).toFixed(4)}, cosA);
+          float beam = lampBeam(cosA);
           float f = clamp(d / ${LAMP_TABLE_STEP_M}.0, 0.0, ${LAMP_TABLE_SIZE - 1}.0 - 0.001);
           int i0 = int(floor(f));
           vec4 t = mix(uLampTable[i0], uLampTable[i0 + 1], fract(f));
           float lampLux = uLampCandela / max(d * d, 0.25) * t.w * beam;
           float total = uAmbientLux + lampLux;
           float level = clamp((log(max(total, 1e-30)) / log(10.0) - (${LIGHT_DARK_LOG}.0)) / (${LIGHT_BRIGHT_LOG - LIGHT_DARK_LOG}.0), 0.0, 1.0);
+          // 暗い所では、目は灯りの明るさに慣れている。近い粒ほど明るく、遠い粒ほど暗く見える（海底と同じ決まり）
+          level = mix(level, min(1.0, pow(total / ${LAMP_NEAR_LUX.toFixed(1)}, 0.6)), uLampShare);
           vColor = (uColor * uAmbientLux + t.rgb * lampLux) / max(total, 1e-30);
           vAlpha *= level;
         }
@@ -302,6 +306,7 @@ export function MarineSnow({
       mat.uniforms.uLit.value = lit ? 1 : 0
       mat.uniforms.uAmbientLux.value = lightLux ?? 0
       mat.uniforms.uLampCandela.value = LAMP_CANDELA
+      mat.uniforms.uLampShare.value = lit ? lampShare(lightLux ?? 0, depth) : 0
       // 見上げて昇るときは、明るい水面を背にするので、浅いほど粒は見えなくなる
       const against = riseSpeed > 0 ? THREE.MathUtils.smoothstep(depth, 3, 45) * 0.85 + 0.15 : 1
       mat.uniforms.uOpacity.value = (lit ? 1 : lightLevel) * against

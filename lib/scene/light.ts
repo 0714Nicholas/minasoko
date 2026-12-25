@@ -154,11 +154,28 @@ export function lampColour(base: [number, number, number], distanceM: number, ch
 
 // --- 自分の灯り（docs/rules-draft.md「自分の灯り」） ---
 // 潜る人はみな灯りを持っていて、見ている向きを照らす。強さと幅は作り手が決めた値で、
-// ふつうの潜水用ライト（1,000 ルーメンを、幅 60° に）と同じくらいにする
+// ふつうの潜水用ライト（1,000 ルーメンを、幅 60° に）と同じくらいにする。
+// 真ん中がいちばん強く、外へ行くほどなめらかに弱まって、幅 60° の縁では、真ん中の 3% ほどになる
 export const LAMP_LUMENS = 1000
 export const LAMP_BEAM_DEG = 60
-/** 灯りの真ん中の光度（カンデラ）。光を幅 60° の円すいに均一に出すとみなす */
-export const LAMP_CANDELA = LAMP_LUMENS / (2 * Math.PI * (1 - Math.cos((LAMP_BEAM_DEG / 2) * Math.PI / 180)))
+const LAMP_FALL = 3.5
+const LAMP_HALF = (LAMP_BEAM_DEG / 2) * Math.PI / 180
+/** 灯りの真ん中から angle（ラジアン）離れた向きの光の強さ（真ん中を 1） */
+export const lampProfile = (angle: number) => Math.exp(-LAMP_FALL * (angle / LAMP_HALF) ** 2)
+/** 同じ形を、シェーダーの中で使うもの。cosA は、灯りの真ん中の向きとの角度の余弦 */
+export const LAMP_BEAM_GLSL = `
+  float lampBeam(float cosA) {
+    float a = acos(clamp(cosA, -1.0, 1.0)) / ${LAMP_HALF.toFixed(5)};
+    return exp(-${LAMP_FALL.toFixed(2)} * a * a);
+  }
+`
+/** 灯りの真ん中の光度（カンデラ）。上の形で、ぜんぶ合わせて 1,000 ルーメンになる強さ */
+export const LAMP_CANDELA = (() => {
+  let sum = 0
+  const step = 0.002
+  for (let a = step / 2; a < Math.PI / 2; a += step) sum += lampProfile(a) * Math.sin(a) * step
+  return LAMP_LUMENS / (2 * Math.PI * sum)
+})()
 export const LIGHT_DARK_LOG = DARK_LOG
 export const LIGHT_BRIGHT_LOG = BRIGHT_LOG
 /** 表の刻み（m）と数（0〜60 m） */
@@ -181,4 +198,32 @@ export function lampTable(chlorophyll: number = TYPICAL_CHLOROPHYLL): Float32Arr
     out.set([...screenColour(xyz), xyz[1] / lux0], i * 4)
   }
   return out
+}
+
+// 灯りの光は、水そのものにも散らされて、少しだけ目に戻ってくる。だから暗い海で灯りをつけると、向けた先の水がうっすら青く見える。
+// 空が青いのと同じで、短い波長ほど強く散らばるため
+/** 水が、来たほうへ光を返す割合（1/m/sr）。水そのもの（Morel 1974 の散乱の 0.114 倍）と、深い海にもある細かい粒（おおよその値） */
+const RETURNED = LAMBDAS.map((l) => 0.0038 * Math.pow(400 / l, 4.32) * 0.114 + (0.0003 * (550 / l)) / (2 * Math.PI))
+/** 目のすぐ前の水は照らされない（灯りは目から少し離れて付いている）。光が返り始める距離（m） */
+const GLOW_FROM_M = 1
+
+/** 灯りの真ん中の向きで、水から返ってくる光。luminance は明るさ（cd/m²）、color はその色（いちばん明るい成分を 1） */
+export function lampGlow(chlorophyll: number = TYPICAL_CHLOROPHYLL): { luminance: number, color: [number, number, number] } {
+  const KD = chlorophyll === TYPICAL_CHLOROPHYLL ? KD_TYPICAL : kdOf(chlorophyll)
+  const spec = LAMBDAS.map((_, k) => {
+    let sum = 0
+    for (let r = GLOW_FROM_M; r < 60; r *= 1.04) sum += (Math.exp(-2 * KD[k] * r) / (r * r)) * r * 0.04
+    return SUN_SHAPE[k] * LAMP_CANDELA * RETURNED[k] * sum
+  })
+  const xyz = toXYZ(spec) as [number, number, number]
+  // 目は、灯りがよく当たっている近くの粒に慣れているので、色はそのまま見える
+  return { luminance: xyz[1], color: screenColour(xyz) }
+}
+
+/** 灯りから 3 m 先の明るさ（lux）。まわりがこれより暗くなると、灯りのほうが目立ってくる */
+export const LAMP_NEAR_LUX = LAMP_CANDELA / 9
+/** 目に入る景色のうち、灯りがどれだけ主役か 0..1。水面の近くでは 0（潜る瞬間の景色を変えない） */
+export function lampShare(ambientLux: number, depthM: number): number {
+  const t = Math.min(1, Math.max(0, (depthM - 5) / 35))
+  return t * t * (3 - 2 * t) * (LAMP_NEAR_LUX / (LAMP_NEAR_LUX + Math.max(0, ambientLux)))
 }
