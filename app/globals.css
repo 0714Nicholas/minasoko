@@ -130,6 +130,12 @@ textarea {
       rgba(7, 16, 24, 0.16) 44%,
       rgba(7, 16, 24, 0.82) 100%),
     linear-gradient(180deg, rgba(7, 16, 24, 0.14) 0%, rgba(7, 16, 24, 0.34) 100%);
+  transition: opacity 1s linear;
+}
+.scene-vignette.is-black {
+  background:
+    radial-gradient(circle at 50% 50%, transparent 0%, rgba(0, 0, 0, 0.16) 44%, rgba(0, 0, 0, 0.82) 100%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.14) 0%, rgba(0, 0, 0, 0.34) 100%);
 }
 
 

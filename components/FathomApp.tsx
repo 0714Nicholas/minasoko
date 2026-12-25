@@ -406,6 +406,11 @@ export function FathomApp() {
   const surfaceLightLevel = data
     ? underwaterLight({ sunAltitude, moonAltitude: moon?.altitude ?? -90, moonIllumination: moon?.illumination ?? 0, clouds }, 0, seaColour?.chlorophyll).level
     : 0
+  // 画面の端を沈める紺色は、まわりが暗くなるにつれて薄くする。
+  // 真っ暗な海では、黒より明るい紺色が端に残って、真ん中を照らす灯りと逆に見えるため（水の中の背景と同じ割合で暗くする）
+  const edgeShade = honestLight && surfaceLightLevel > 0
+    ? Math.min(1, Math.pow(honestLight.level / surfaceLightLevel, 2.8 / 2.2))
+    : 1
   const audio = useDeepSeaAudio({
     enabled: true,
     progress,
@@ -694,7 +699,9 @@ export function FathomApp() {
         />
       </div>
 
-      <div className="scene-vignette" />
+      <div className="scene-vignette" style={{ opacity: edgeShade }} />
+      {/* 暗い海底では、同じ形のまま黒で沈める（足もとが明るくなりすぎないように） */}
+      <div className="scene-vignette is-black" style={{ opacity: hasDescended ? landing * landing * (1 - edgeShade) : 0 }} />
 
       {/* 題字は入口だけ。潜っているあいだの画面は、海だけにする */}
       <div className="fathom-logo" style={{ opacity: hasDescended ? 0 : 1 }}>

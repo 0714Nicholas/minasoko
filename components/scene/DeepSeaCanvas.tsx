@@ -9,6 +9,7 @@ import { WaterPassage } from './WaterPassage'
 import type { SeaColour } from '@/lib/scene/seaColour'
 import { MarineSnow } from './MarineSnow'
 import { SeabedFloor } from './SeabedFloor'
+import { LampGlow } from './LampGlow'
 import { OFFSHORE } from '@/lib/scene/offshoreData'
 import { SurfaceLight } from './SurfaceLight'
 import { SoundBubbles } from './SoundVisuals'
@@ -209,6 +210,14 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             chlorophyll={props.seaColour?.chlorophyll}
           />
           </Gaze>
+
+          {/* 灯りの光が水ににじむところ。灯りは見ている向きを照らすので、画面の真ん中に置く */}
+          <LampGlow
+            depthM={props.depthM ?? null}
+            lightLux={props.light?.lux ?? null}
+            chlorophyll={props.seaColour?.chlorophyll}
+            landing={props.landing ?? 0}
+          />
 
           {/* 海面の眺め。水面にいるあいだは水の中のものを覆い、潜ると水を抜けて消える。見ている向きも、ここで決める */}
           <SurfaceView {...props} gaze={gaze} />
