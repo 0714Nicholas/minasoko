@@ -457,7 +457,7 @@ export function FathomApp() {
   }, [scheduleCue])
   const cueIsDue = cue != null && !rising && Date.now() >= cue.at
 
-  // 寝るとき：決めた時間をかけて音を消していき、消えたら止める。鉢は鳴らさず、浮上もしない
+  // 寝るとき：決めた時間をかけて音を消していき、消えたら止める。知らせの音は鳴らさず、浮上もしない
   const [sleep, setSleep] = useState<{ at: number, done: boolean } | null>(null)
   const { scheduleFade, suspend: suspendAudio } = audio
   const setSleepFade = useCallback((on: boolean) => {

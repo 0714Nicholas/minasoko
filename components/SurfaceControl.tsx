@@ -34,7 +34,7 @@ function clockText(at: number): string {
  * 水に入った直後にも出さない（沈み始めた瞬間に、出口を見せない）。
  * 音が止まったとき（電話など）は、「音を再開する」と一緒に出したままにする。
  * 時間を決めたい人は、ここから 10・25・90 分後に音で知らせるようにできる。残り時間は出さず、勝手に浮上もしない。
- * 寝る人は、鉢を鳴らさずに、30 分かけて音を消していくこともできる
+ * 寝る人は、知らせの音を鳴らさずに、30 分かけて音を消していくこともできる
  */
 export function SurfaceControl({ topPx, leaving, audioRunning, startedAt, cueAt, cueDone, onSetCue, sleepAt, onSetSleep, onSurface, onResumeAudio }: {
   /** 押したときの「潜る」の上の端の位置（潜航中の表示の枠の上から）。分からなければ CSS の初期値 */
