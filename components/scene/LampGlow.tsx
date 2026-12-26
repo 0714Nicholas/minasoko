@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef } from 'react'
-import { useFrame, useThree } from '@react-three/fiber'
+import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { LAMP_BEAM_GLSL, lampGlow, lampShare } from '@/lib/scene/light'
 
@@ -25,8 +25,6 @@ export function LampGlow({ depthM, lightLux, chlorophyll, landing = 0, lamp = 1 
   landing?: number
 }) {
   const ref = useRef<THREE.Mesh>(null)
-  const gl = useThree((s) => s.gl)
-  const camera = useThree((s) => s.camera)
   const material = useMemo(() => new THREE.ShaderMaterial({
     uniforms: { uAspect: { value: 1 }, uTanHalf: { value: 1 }, uGlow: { value: new THREE.Color(0, 0, 0) } },
     vertexShader: 'varying vec2 vNdc; void main() { vNdc = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }',
@@ -48,14 +46,7 @@ export function LampGlow({ depthM, lightLux, chlorophyll, landing = 0, lamp = 1 
     // 下の景色が明るいほど、少しだけ足す（白く飛ばないように）
     blending: THREE.CustomBlending, blendSrc: THREE.OneMinusDstColorFactor, blendDst: THREE.OneFactor,
   }), [])
-  useEffect(() => {
-    // 描く準備は、入口の画面のうちに済ませておく
-    const stage = new THREE.Scene()
-    const plate = new THREE.PlaneGeometry(2, 2)
-    stage.add(new THREE.Mesh(plate, material))
-    void gl.compileAsync(stage, camera).catch(() => { /* 間に合わなければ、見えたときに準備する */ })
-    return () => { plate.dispose(); material.dispose() }
-  }, [gl, camera, material])
+  useEffect(() => () => material.dispose(), [material])
 
   const colour = useMemo(() => lampGlow(chlorophyll).color, [chlorophyll])
   const shown = useRef(0)

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DIVE_MOMENT_SECONDS, EMERGE_SECONDS, ENTRY_AT } from '@/components/scene/SurfaceView'
 import { RISE_SOUND_LEAD } from '@/lib/audio/passageSound'
+import { Opening } from '@/components/Opening'
 import { SLEEP_MINUTES, SurfaceControl } from '@/components/SurfaceControl'
 import { DeepSeaCanvas } from '@/components/scene/DeepSeaCanvas'
 import { DEFAULT_MASTER_VOLUME, useDeepSeaAudio } from '@/hooks/useDeepSeaAudio'
@@ -28,6 +29,7 @@ import { restartLockScreenClock, setLockScreenTime, setNowPlaying } from '@/lib/
 import { useOwnDive, type OwnDive } from '@/hooks/useOwnDive'
 import { useDiveLog } from '@/hooks/useDiveLog'
 import { useDiveNotifications } from '@/hooks/useDiveNotifications'
+import { useOpening } from '@/hooks/useOpening'
 import { useOpenedFromPush } from '@/hooks/usePushReminder'
 import { useSelfSeed } from '@/hooks/useSelfSeed'
 
@@ -250,7 +252,7 @@ function DataCredit() {
 
 // 入口。画面いっぱいに、いま月が選んでいる海の海面を見せる。
 // ことばは 3 行と「潜る」だけ：どの海か、その海の月、いまの天気（docs/rules-draft.md）。人数は出さない
-function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving }: {
+function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving, isCovered }: {
   sea: OwnDive['sea']
   /** その海を選んだ時刻。「データの出典」に、同じ海の緯度と経度を出すために渡す */
   chosenAt: number
@@ -261,11 +263,13 @@ function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving }: 
   /** 押した「潜る」を渡す（「浮上する」を同じ高さに出すため） */
   onDive: (button: HTMLElement) => void
   isLeaving: boolean
+  /** 入口の月に隠れているあいだ。見えないボタンを押せないようにする */
+  isCovered: boolean
 }) {
   // その海の深さで決まる、海底に着くまでの長さ（いちばん浅い海で 1 分弱、深い海で 36 分ほど）
   const minutesToSeabed = Math.max(1, Math.round(diveLengthMs(sea.seabedDepth) / 60_000))
   return (
-    <div aria-hidden={isLeaving} className="landing-stage sea-landing" style={{ opacity: isLeaving ? 0 : 1 }}>
+    <div aria-hidden={isLeaving} inert={isCovered} className="landing-stage sea-landing" style={{ opacity: isLeaving ? 0 : 1 }}>
       <div className="nightly font-mincho">
         <div className="nightly-title">
           <SeaPlaceText parts={seaPlaceParts(sea.port, sea.point)} />
@@ -401,12 +405,13 @@ export function FathomApp() {
   const colourMonth = new Date(dive.chosenAt).getUTCMonth() + 1
   const colourKey = `${sea.port.name}|${sea.pointIndex}|${colourMonth}`
   const [seaColour, setSeaColour] = useState<SeaColour | null>(null)
+  const [colourSettled, setColourSettled] = useState(false)
   useEffect(() => {
     setSeaColour(null)
     if (!colourKey) return
     const [name, index, month] = colourKey.split('|')
     let alive = true
-    void loadSeaColour(name, Number(index), Number(month)).then((c) => { if (alive) setSeaColour(c) })
+    void loadSeaColour(name, Number(index), Number(month)).then((c) => { if (alive) { setSeaColour(c); setColourSettled(true) } })
     return () => { alive = false }
   }, [colourKey])
   // 正直な光：その点の空と、いまの水深と、その海の植物プランクトンの量で決まる
@@ -664,18 +669,20 @@ export function FathomApp() {
     startDiveMoment()
   }, [beginDescent, clearRiseTimers, hasDescended, leaveLanding, loading, setVolume, startDive, startDiveMoment, weatherNow])
 
-  if (isSeedLoading || !selfId) {
-    return (
-       <main className="scene-root" style={{ background: '#02050a' }}>
-         <div className="font-mincho" style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', color: 'rgba(255,255,255,0.4)', fontSize: 12, letterSpacing: '0.1em' }}>
-           読み込み中
-         </div>
-       </main>
-    )
-  }
+  // 開いたときは、景色と文字がそろい、水の中を描く準備ができるまで、Minasoko の月を出しておく
+  const [entranceDrawn, setEntranceDrawn] = useState(false)
+  const [allPrepared, setAllPrepared] = useState(false)
+  const opening = useOpening(entranceDrawn, allPrepared && colourSettled)
+  const handleDrawn = useCallback(() => setEntranceDrawn(true), [])
+  const handlePrepared = useCallback(() => setAllPrepared(true), [])
+  // どちらの画面でもいちばん初めに置く（途中で作り直されて、月の動きがはじめに戻らないように）
+  const openingMoon = opening === 'gone' ? null : <Opening key="opening" leaving={opening === 'leaving'} />
+
+  if (isSeedLoading || !selfId) return <main className="scene-root" style={{ background: '#02050a' }}>{openingMoon}</main>
 
   return (
     <main className="scene-root" style={{ background: '#02050a' }}>
+      {openingMoon}
       <style>{hudStyles}</style>
 
       <div style={{ position: 'absolute', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 0 }}>
@@ -694,6 +701,10 @@ export function FathomApp() {
           fog={fog}
           sunAltitude={sunAltitude}
           seaReady={Boolean(seaNow) && !loading}
+          covered={opening === 'covered'}
+          complete={!weatherPending}
+          onDrawn={handleDrawn}
+          onPrepared={handlePrepared}
           sunAzimuth={sun?.azimuth ?? 180}
           atSurface={beaconMounted}
           divePulse={divePulse}
@@ -739,6 +750,7 @@ export function FathomApp() {
           moonLine={moonLine}
           onDive={handleDive}
           isLeaving={beaconLeaving}
+          isCovered={opening === 'covered'}
         />
       ) : null}
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { type Sea, WAVE_SETS, WAVES_PER_SET, WAVE_SHAPE_GLSL, writeWaves } from './oceanWaves'
+import type { Offscreen } from './offscreen'
 
 // 入口の海の波を、毎フレーム 3 枚の小さな絵に描いておく（R：高さ、G・B：傾き、A：白波の泡）。
 // 海面の眺め（components/scene/SurfaceView.tsx）は、この絵を並べて見る。波を画素ごとに計算し直すより、ずっと軽い
@@ -38,6 +39,8 @@ export type OceanField = {
   /** 長い波、中くらいの波（泡つき）、短い波 */
   textures: () => [THREE.Texture, THREE.Texture, THREE.Texture]
   draw: (gl: THREE.WebGLRenderer, sea: Sea, time: number, delta: number) => void
+  /** 描く前の準備に渡すもの */
+  offscreen: Offscreen
   dispose: () => void
 }
 
@@ -65,6 +68,7 @@ export function createOceanField(): OceanField {
 
   return {
     textures: () => [long.texture, middle.texture, short.texture],
+    offscreen: { stage, camera, target: long, entrance: true },
     draw(gl, sea, time, delta) {
       const before = gl.getRenderTarget()
       const u = material.uniforms

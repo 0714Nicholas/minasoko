@@ -351,17 +351,6 @@ export function WaterPassage({ gaze, divePulse = 0, diving = false, entrySeconds
   }), [])
   useEffect(() => () => { back.dispose(); foam.uniforms.uScatter.value.dispose(); foam.dispose() }, [back, foam])
 
-  // 描く準備には時間がかかるので、入口の画面のうちに済ませておく（初めて水に入る瞬間に、画面が止まらないように）
-  const gl = useThree((s) => s.gl)
-  const camera = useThree((s) => s.camera)
-  useEffect(() => {
-    const stage = new THREE.Scene()
-    const plate = new THREE.PlaneGeometry(2, 2)
-    stage.add(new THREE.Mesh(plate, back), new THREE.Mesh(plate, foam))
-    void gl.compileAsync(stage, camera).catch(() => { /* 間に合わなければ、水に入るときに準備する */ })
-    return () => plate.dispose()
-  }, [gl, camera, back, foam])
-
   useFrame((state, delta) => {
     const t = state.clock.elapsedTime
     if (surfacePulse !== seen.current) {

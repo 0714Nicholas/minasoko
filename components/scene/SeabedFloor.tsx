@@ -6,7 +6,8 @@ import * as THREE from 'three'
 import { LAMP_BEAM_GLSL, LAMP_CANDELA, LAMP_TABLE_SIZE, LAMP_TABLE_STEP_M, lampShare, lampTable, type UnderwaterLight } from '@/lib/scene/light'
 import { colourVision, eyeLevel } from '@/lib/scene/sky'
 import type { GazeRef } from '@/lib/scene/gaze'
-import { bakeRelief, createRelief, RELIEF_SLOPE, RELIEF_TILE_M } from '@/lib/scene/seabedRelief'
+import type { OffscreenList } from '@/lib/scene/offscreen'
+import { createRelief, createReliefBake, RELIEF_SLOPE, RELIEF_TILE_M } from '@/lib/scene/seabedRelief'
 
 // 灯りに照らされた海底（docs/rules-draft.md「自分の灯り」）。
 // - 場所：自分の下、海底までの残りの距離のところ。着いたあとは、目の下 2 m
@@ -118,8 +119,10 @@ const siltShader = `
   }
 `
 
-export function SeabedFloor({ gaze, depthM, seabedM, sinkSpeed = 0, riseSpeed = 0, slope, viewAzimuth, light, chlorophyll, place = '' }: {
+export function SeabedFloor({ gaze, offscreen, depthM, seabedM, sinkSpeed = 0, riseSpeed = 0, slope, viewAzimuth, light, chlorophyll, place = '' }: {
   gaze: GazeRef
+  /** 画面の外に描くものの準備を頼む所（Prepare.tsx） */
+  offscreen: OffscreenList
   depthM: number | null
   seabedM: number | null
   sinkSpeed?: number
@@ -138,13 +141,14 @@ export function SeabedFloor({ gaze, depthM, seabedM, sinkSpeed = 0, riseSpeed = 
   const scene = useThree((s) => s.scene)
   const gl = useThree((s) => s.gl)
   const relief = useMemo(() => createRelief(gl), [gl])
+  const bake = useMemo(() => createReliefBake(relief), [relief])
   const baked = useRef(false)
   useEffect(() => {
     // 画面の描画がやり直しになったとき（スマホで長く離れたときなど）は、描き直す
-    const again = () => { baked.current = false }
+    const again = () => { baked.current = false; bake.restart() }
     gl.domElement.addEventListener('webglcontextrestored', again)
-    return () => { gl.domElement.removeEventListener('webglcontextrestored', again); relief.dispose() }
-  }, [gl, relief])
+    return () => { gl.domElement.removeEventListener('webglcontextrestored', again); relief.dispose(); bake.dispose() }
+  }, [gl, relief, bake])
   const shownDepth = useRef<number | null>(null)
   const floorLux = useRef(0)
   // 浮上では、離れながら数秒で水の色に溶ける（1：見えている、0：消えた）
@@ -308,15 +312,16 @@ export function SeabedFloor({ gaze, depthM, seabedM, sinkSpeed = 0, riseSpeed = 
   const lastDrop = useRef<number | null>(null)
   const landedAt = useRef<number | null>(null)
 
-  // 描く準備は、入口の画面のうちに済ませておく（海底が見えた瞬間に、画面が止まらないように）
-  const camera = useThree((s) => s.camera)
+  // 質感と泥は、画面の外の画像に描くので、その準備も頼んでおく（海底が見えた瞬間や、着いた瞬間に画面が止まらないように）
   useEffect(() => {
-    const stage = new THREE.Scene()
-    const plate = new THREE.PlaneGeometry(2, 2)
-    stage.add(new THREE.Mesh(plate, material), new THREE.Mesh(plate, silt), new THREE.Mesh(plate, siltStage.cover))
-    void gl.compileAsync(stage, camera).catch(() => { /* 間に合わなければ、見えたときに準備する */ })
-    return () => plate.dispose()
-  }, [gl, camera, material, silt, siltStage])
+    const list = offscreen.current
+    const jobs = [
+      { ...bake, draw: (r: THREE.WebGLRenderer) => { if (!baked.current && bake.draw(r)) baked.current = true; return baked.current } },
+      { stage: siltStage.stage, camera: siltStage.camera, target: siltStage.target },
+    ]
+    jobs.forEach((j) => list.add(j))
+    return () => jobs.forEach((j) => list.delete(j))
+  }, [offscreen, bake, siltStage])
 
   useEffect(() => {
     ;(material.uniforms.uLampTable.value as THREE.Vector4[]).forEach((v, i) => v.set(table[i * 4], table[i * 4 + 1], table[i * 4 + 2], table[i * 4 + 3]))
@@ -365,7 +370,8 @@ export function SeabedFloor({ gaze, depthM, seabedM, sinkSpeed = 0, riseSpeed = 
     if (!mesh.visible) return
 
     const u = material.uniforms
-    if (!baked.current) { bakeRelief(gl, relief); baked.current = true }
+    // 準備が間に合わなかったときは、ここで描く
+    while (!baked.current) baked.current = bake.draw(gl)
     u.uRelief.value = relief.texture
     u.uRipple.value = 1 - THREE.MathUtils.smoothstep(seabedM, RIPPLE_FULL_M, RIPPLE_NONE_M)
     ;(u.uPlace.value as THREE.Vector3).copy(patch)
