@@ -16,10 +16,16 @@ const RISE_CROSSING = 4.5
 const SWELL_CROSSING = 1.95
 /** 浮上の音は、水面を抜けるこの秒数だけ前に始める */
 export const RISE_SOUND_LEAD = 4.8
+/** 水面に出てから、水の上の音が消えるまでの秒数。だんだん小さくしていく */
+export const SURFACE_SECONDS = 60
 /** 水の上にいるあいだの、潜航中の音（ピンクノイズ）の大きさ */
 const BED_ABOVE = 0.1
 /** 水に入った直後の、風と雨の音の大きさ */
 const AIR_BELOW = 0.12
+/** 波の録音の、はじめと終わりにある、立ち上がりと消えぎわ（秒）。つなぐときは使わない */
+const WAVE_EDGE = 0.6
+/** 波の録音をつないで長く鳴らすとき、前の波と次の波を重ねる秒数 */
+const WAVE_OVERLAP = 3
 
 const clips: Partial<Record<Clip, AudioBuffer>> = {}
 let loading = false
@@ -55,13 +61,14 @@ export type PassageParts = {
   wind: number
 }
 
-type Passage = { ctx: AudioContext, out: GainNode, sources: Set<AudioBufferSourceNode> }
+/** sources は、鳴らしている録音と、それが鳴り始める時刻 */
+type Passage = { ctx: AudioContext, out: GainNode, sources: Map<AudioBufferSourceNode, number> }
 const playing = new Set<Passage>()
 
 function open(p: PassageParts): Passage {
   const out = p.ctx.createGain()
   out.connect(p.dest)
-  const passage = { ctx: p.ctx, out, sources: new Set<AudioBufferSourceNode>() }
+  const passage = { ctx: p.ctx, out, sources: new Map<AudioBufferSourceNode, number>() }
   playing.add(passage)
   return passage
 }
@@ -99,7 +106,7 @@ function play(passage: Passage, clip: Clip, at: number, dest: AudioNode, offset 
     source.connect(dest)
   }
   source.start(at + late, offset + late * rate)
-  sources.add(source)
+  sources.set(source, at + late)
   source.onended = () => {
     sources.delete(source)
     source.disconnect()
@@ -107,13 +114,57 @@ function play(passage: Passage, clip: Clip, at: number, dest: AudioNode, offset 
   }
 }
 
-const stopAll = (passage: Passage, at: number) => passage.sources.forEach((source) => source.stop(at))
+function stopAll(passage: Passage, at: number) {
+  passage.sources.forEach((startsAt, source) => {
+    source.stop(at)
+    if (startsAt < at) return
+    // まだ鳴り始めていないものは、鳴らさずに片づける
+    source.onended = null
+    source.disconnect()
+    passage.sources.delete(source)
+  })
+  settle(passage)
+}
+
+/** at から seconds 秒で、大きさをなめらかに入れ替える。前と次を重ねても、聞こえる大きさが変わらない曲線 */
+function swap(gain: AudioParam, at: number, seconds: number, rising: boolean) {
+  const steps = 33
+  gain.setValueCurveAtTime(Float32Array.from({ length: steps }, (_, i) => {
+    const angle = i / (steps - 1) * Math.PI / 2
+    return rising ? Math.sin(angle) : Math.cos(angle)
+  }), at, seconds)
+}
+
+/**
+ * 波の録音を鳴らす。1 本は 22 秒なので、until までの長さに足りないぶんは、同じ録音の別のところを重ねながらつなぐ。
+ * つなぐたびに、始める所と速さを少し変えて、同じ波が決まった間隔で返ってこないようにする
+ */
+function playWaves(passage: Passage, clip: Clip, dest: AudioNode, offset: number, rate: number, until?: number) {
+  const { ctx } = passage
+  const buffer = clips[clip]
+  if (!buffer) return
+  if (until == null) {
+    play(passage, clip, ctx.currentTime, dest, offset, rate)
+    return
+  }
+  let at = ctx.currentTime
+  for (let i = 0; at < until; i++) {
+    const from = i === 0 ? offset : WAVE_EDGE + Math.random() * 3
+    const speed = i === 0 ? rate : rate * (0.97 + Math.random() * 0.06)
+    const end = at + (buffer.duration - WAVE_EDGE - from) / speed
+    const part = gainOf(ctx, i === 0 ? 1 : 0, dest)
+    if (i > 0) swap(part.gain, at, WAVE_OVERLAP, true)
+    swap(part.gain, end - WAVE_OVERLAP, WAVE_OVERLAP, false)
+    play(passage, clip, at, part, from, speed)
+    at = end - WAVE_OVERLAP
+  }
+}
 
 /**
  * その海の波を鳴らし始める。穏やかな海と荒れた海の録音を、風の強さで混ぜる。
- * 立体音では、後ろからも別の波が聞こえる
+ * 立体音では、後ろからも別の波が聞こえる。until を渡すと、その時刻まで続ける
  */
-function waves(p: PassageParts, passage: Passage, to: AudioNode[]) {
+function waves(p: PassageParts, passage: Passage, to: AudioNode[], until?: number) {
   const { ctx } = p
   const front = ctx.createGain()
   for (const node of to) front.connect(node)
@@ -134,9 +185,18 @@ function waves(p: PassageParts, passage: Passage, to: AudioNode[]) {
   const start = Math.random() * 3
   for (const [clip, share] of [['calm', Math.cos(storm * Math.PI / 2)], ['rough', Math.sin(storm * Math.PI / 2)]] as const) {
     if (share < 0.02) continue
-    play(passage, clip, ctx.currentTime, gainOf(ctx, share * loudness, front), 0.6 + start)
-    if (behind) play(passage, clip, ctx.currentTime, gainOf(ctx, share * loudness * 0.7, behind), 5 + start, 0.94)
+    playWaves(passage, clip, gainOf(ctx, share * loudness, front), WAVE_EDGE + start, 1, until)
+    if (behind) playWaves(passage, clip, gainOf(ctx, share * loudness * 0.7, behind), 5 + start, 0.94, until)
   }
+}
+
+/** いまの大きさから、なめらかに変える。前の予約は取り消す */
+function glideTo(param: AudioParam, value: number, now: number) {
+  const level = param.value
+  param.cancelScheduledValues(now)
+  // 初めて潜るときは音が消えているので、すぐに変えてよい
+  param.setValueAtTime(Math.min(level, value), now)
+  param.setTargetAtTime(value, now, 0.3)
 }
 
 /**
@@ -146,16 +206,14 @@ function waves(p: PassageParts, passage: Passage, to: AudioNode[]) {
 export function diveSound(p: PassageParts): (at: number) => void {
   const { ctx, bed, air } = p
   const pressed = ctx.currentTime
-  // 浮上のあとの波がまだ聞こえていたら、消す
+  // 浮上のあとの波がまだ聞こえていたら、新しい波と入れ替える
   for (const old of playing) {
     if (old.ctx !== ctx) { playing.delete(old); continue }
-    old.out.gain.setTargetAtTime(0, pressed, 0.15)
-    stopAll(old, pressed + 1)
+    old.out.gain.setTargetAtTime(0, pressed, 0.3)
+    stopAll(old, pressed + 2)
   }
-  bed.cancelScheduledValues(pressed)
-  bed.setValueAtTime(BED_ABOVE, pressed)
-  air.cancelScheduledValues(pressed)
-  air.setValueAtTime(1, pressed)
+  glideTo(bed, BED_ABOVE, pressed)
+  glideTo(air, 1, pressed)
 
   const passage = open(p)
   const above = gainOf(ctx, 0, passage.out)
@@ -185,7 +243,10 @@ export function diveSound(p: PassageParts): (at: number) => void {
   }
 }
 
-/** 浮上する。こもった波の音が近づき、「ざばっ」と水面を抜けて、水の上の波が残る。at は水面を抜ける時刻 */
+/**
+ * 浮上する。こもった波の音が近づき、「ざばっ」と水面を抜けて、水の上の波が残る。at は水面を抜ける時刻。
+ * 残った波と風と雨は、1 分ほどかけて小さくなって消える。画面の時計が遅れても音が乱れないように、終わりまで先に予約しておく
+ */
 export function riseSound(p: PassageParts, at: number) {
   const { ctx, bed, air } = p
   const now = ctx.currentTime
@@ -196,7 +257,8 @@ export function riseSound(p: PassageParts, at: number) {
   above.gain.linearRampToValueAtTime(0.75, crossing + 0.12)
   above.gain.linearRampToValueAtTime(0.7, crossing + 1)
   above.gain.linearRampToValueAtTime(0.6, crossing + 2.5)
-  above.gain.linearRampToValueAtTime(0, crossing + 8.4)
+  above.gain.linearRampToValueAtTime(0.4, crossing + 10)
+  above.gain.linearRampToValueAtTime(0, crossing + SURFACE_SECONDS)
   // 水の中で聞く波。こもり方は決まっていて、近づくにつれて大きくなるだけ
   const below = gainOf(ctx, 0, passage.out)
   below.gain.setValueAtTime(0, now)
@@ -207,10 +269,16 @@ export function riseSound(p: PassageParts, at: number) {
   water.frequency.value = 420
   water.Q.value = 0.5
   water.connect(below)
-  waves(p, passage, [above, water])
-  stopAll(passage, crossing + 8.5)
+  waves(p, passage, [above, water], crossing + SURFACE_SECONDS)
+  stopAll(passage, crossing + SURFACE_SECONDS + 0.5)
   play(passage, 'rise', at - RISE_CROSSING, passage.out)
   // 潜航中の音は、しぶきのかげで小さくする
   bed.setTargetAtTime(BED_ABOVE * 0.8, crossing - 0.05, 0.06)
   air.setTargetAtTime(1, crossing - 0.05, 0.06)
+  // 入口に戻ったら、潜航中の音は消し、風と雨は波と一緒に小さくしていく
+  bed.setValueAtTime(BED_ABOVE * 0.8, crossing + 2.5)
+  bed.linearRampToValueAtTime(0, crossing + 10)
+  air.setValueAtTime(1, crossing + 2.5)
+  air.linearRampToValueAtTime(0.65, crossing + 10)
+  air.linearRampToValueAtTime(0, crossing + SURFACE_SECONDS)
 }

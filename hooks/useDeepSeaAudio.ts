@@ -1442,11 +1442,13 @@ export function useDeepSeaAudio(opts: {
     watch(lag(), 20)
   }, [passageParts, triggerSubmerge])
 
-  // 浮上する。outAt は水面を抜ける時刻。RISE_SOUND_LEAD 秒前に呼ぶ
+  // 浮上する。outAt は水面を抜ける時刻。RISE_SOUND_LEAD 秒前に呼ぶ。
+  // 録音から作った音を鳴らしたら true（水面に出たあとの波まで予約してあり、SURFACE_SECONDS で消える）
   const triggerRise = useCallback((outAt: number) => {
     const parts = passageParts()
     if (parts) riseSound(parts, audioTimeOf(parts.ctx, outAt))
     else window.setTimeout(triggerSurfacing, Math.max(0, outAt - 900 - performance.now()))
+    return parts != null
   }, [passageParts, triggerSurfacing])
 
   const triggerSpatialResonance = useCallback((peerSeed: string, peerDepth: number, energy: number) => {
