@@ -15,6 +15,8 @@ import { lampOn } from '@/lib/scene/seaLights'
 import { OFFSHORE } from '@/lib/scene/offshoreData'
 import { SurfaceLight } from './SurfaceLight'
 import { SoundBubbles } from './SoundVisuals'
+import { Prepare } from './Prepare'
+import type { Offscreen } from '@/lib/scene/offscreen'
 import type { UnderwaterLight } from '@/lib/scene/light'
 import type { LunarEclipse, SolarEclipse } from '@/lib/weather/eclipse'
 
@@ -46,6 +48,14 @@ export interface DeepSeaCanvasProps {
   lunar?: LunarEclipse | null
   /** 天気を取得できたか。できるまで海面は霧のなか */
   seaReady?: boolean
+  /** 入口の月（components/Opening.tsx）に隠れているあいだ。景色は、ゆっくりではなく一度に変える */
+  covered?: boolean
+  /** 入口の景色に欠かせない天気が届いた（または、届かないと分かった） */
+  complete?: boolean
+  /** そろった入口の景色を描き終えた */
+  onDrawn?: () => void
+  /** 水の中と海底を描く準備ができた */
+  onPrepared?: () => void
   /** 水面にいる（入口の画面・水面で待つ・ひとりで浮上したあと）。海面の眺めを見せる */
   atSurface?: boolean
   /** 潜り始めるたびに増える数（水面を抜けて水の中へ入る演出） */
@@ -145,6 +155,7 @@ function Gaze({ gaze, children }: { gaze: GazeRef, children: ReactNode }) {
 
 export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
   const gaze = useRef<GazeRef['current']>({ pitch: 0, seaBody: [0, 0, 0] })
+  const offscreen = useRef(new Set<Offscreen>())
   const lightLevel = props.light ? props.light.level : 1
   const lightColor = props.light ? props.light.color : null
   // 沈む途中で灯りを消す。浮上ではつけたまま
@@ -212,6 +223,7 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
           {/* 灯りに照らされた海底（傾きは、その点の GEBCO の傾き） */}
           <SeabedFloor
             gaze={gaze}
+            offscreen={offscreen}
             depthM={props.depthM ?? null}
             seabedM={props.seabed?.depthM ?? null}
             sinkSpeed={props.sinkSpeed ?? 0}
@@ -242,7 +254,8 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
           />
 
           {/* 海面の眺め。水面にいるあいだは水の中のものを覆い、潜ると水を抜けて消える。見ている向きも、ここで決める */}
-          <SurfaceView {...props} gaze={gaze} />
+          <SurfaceView {...props} gaze={gaze} offscreen={offscreen} />
+          <Prepare offscreen={offscreen} onReady={props.onPrepared} />
         </Suspense>
       </Canvas>
     </div>

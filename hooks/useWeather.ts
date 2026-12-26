@@ -59,7 +59,8 @@ export function useWeather(city: string, point?: { lat: number; lon: number } | 
       } finally {
         setLoading(false)
       }
-    }, 320)
+    // 町の名前は、打ち終わるのを少し待ってから取る。海の点は、待たずに取る
+    }, point ? 0 : 320)
 
     return () => {
       controller.abort()

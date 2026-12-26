@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef } from 'react'
-import { useFrame, useThree } from '@react-three/fiber'
+import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { flashColour } from '@/lib/scene/light'
 import { lightsPerSecond } from '@/lib/scene/seaLights'
@@ -26,8 +26,6 @@ export function SeaLights({ gaze, depthM, sinkSpeed, lamp, chlorophyll }: {
   chlorophyll?: number
 }) {
   const ref = useRef<THREE.Mesh>(null)
-  const gl = useThree((s) => s.gl)
-  const camera = useThree((s) => s.camera)
 
   const geometry = useMemo(() => {
     const g = new THREE.InstancedBufferGeometry()
@@ -127,12 +125,7 @@ export function SeaLights({ gaze, depthM, sinkSpeed, lamp, chlorophyll }: {
     blending: THREE.CustomBlending, blendSrc: THREE.OneMinusDstColorFactor, blendDst: THREE.OneFactor,
   }), [])
 
-  useEffect(() => {
-    const stage = new THREE.Scene()
-    stage.add(new THREE.Mesh(geometry, material))
-    void gl.compileAsync(stage, camera).catch(() => { /* 間に合わなければ、見えたときに準備する */ })
-    return () => { geometry.dispose(); material.dispose() }
-  }, [gl, camera, geometry, material])
+  useEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
 
   const colours = useMemo(() => PEAKS.map((nm) => flashColour(nm, 3, chlorophyll)), [chlorophyll])
   const live = useRef<{ x: number, y: number, z: number, age: number, cloud: number, size: number, power: number, seed: number, colour: [number, number, number] }[]>([])

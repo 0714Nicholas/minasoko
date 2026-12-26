@@ -139,6 +139,61 @@ textarea {
 }
 
 
+/* ---------- 開いたときの月（components/Opening.tsx） ---------------------- */
+
+.opening {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  background: #02050a;
+}
+/* 先に月が消えてから、入口が見えてくる（空の月と、二つ並んで見えないように） */
+.opening.is-leaving {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 1.2s ease-in-out 0.2s;
+}
+.opening-moon {
+  position: relative;
+  width: 176px;
+  height: 176px;
+}
+.opening.is-leaving .opening-moon {
+  opacity: 0;
+  transition: opacity 0.5s ease-out;
+}
+/* 月のあとに、波紋が内側から順に現れる（svg）。そのあとは波紋だけが、内側から順に淡くなっては戻る（div）。
+   画面の計算が忙しいあいだも止まらないよう、動かすのは opacity と transform だけにして、二つの動きを別の要素に分ける
+   （同じ要素の opacity を二つの動きで動かすと、計算といっしょに止まってしまう） */
+.opening-moon > div {
+  --turn: 0s;
+  --faint: 1;
+  position: absolute;
+  inset: 0;
+  animation: opening-ripple 2.4s ease-in-out calc(0.9s + var(--turn) * 2) infinite alternate;
+}
+.opening-moon > div:nth-child(1) { animation: none; }
+.opening-moon > div:nth-child(2) { --turn: 0.12s; --faint: 0.6; }
+.opening-moon > div:nth-child(3) { --turn: 0.26s; --faint: 0.35; }
+.opening-moon > div:nth-child(4) { --turn: 0.4s; --faint: 0.15; }
+.opening-moon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation: opening-appear 0.6s ease-out var(--turn) both;
+}
+.opening-moon > div:nth-child(1) svg { animation-name: opening-moon; }
+@keyframes opening-moon { from { opacity: 0; } }
+@keyframes opening-appear { from { opacity: 0; transform: scale(0.95); } }
+@keyframes opening-ripple { to { opacity: var(--faint); } }
+@media (prefers-reduced-motion: reduce) {
+  .opening-moon > div:nth-child(n) { --turn: 0s; animation: none; }
+  .opening-moon > div:nth-child(n) svg { animation-name: opening-moon; }
+}
+
+
 /* ---------- 2. Hero ------------------------------------------------------ */
 
 .hero {

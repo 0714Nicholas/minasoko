@@ -8,6 +8,7 @@ import type { DeepSeaCanvasProps } from './DeepSeaCanvas'
 import { RISE_LOOK_UP, LOOK_DOWN, underwaterPitch } from '@/lib/scene/gaze'
 import { advanceFalling, createFalling, FALLING_GLSL, rainFallSpeed, SNOW_FALL_SPEED } from '@/lib/scene/falling'
 import { createOceanField } from '@/lib/scene/oceanField'
+import type { OffscreenList } from '@/lib/scene/offscreen'
 import { showersNow } from '@/lib/scene/meteors'
 import { heightHere, seaFromWind, WAVE_SETS } from '@/lib/scene/oceanWaves'
 import { starField } from '@/lib/scene/stars'
@@ -402,7 +403,8 @@ export function SurfaceView({
   moonAltitude = -90, moonAzimuth = 90, moonIllumination = 0, atSurface = true, seaColour = null,
   moonPoleAltitude = 90, moonPoleAzimuth = 0,
   landing = 0, gaze, riseSeconds = 6, eclipse = null, lunar = null, skyPlace = null, skyMs = 0,
-}: DeepSeaCanvasProps) {
+  covered = false, complete = false, onDrawn, offscreen,
+}: DeepSeaCanvasProps & { offscreen: OffscreenList }) {
   const viewRef = useRef<THREE.Group>(null)
   const seen = useRef({ dive: divePulse, surface: surfacePulse })
   const moment = useRef<{ kind: 'dive' | 'surface', start: number, pitch: number, zoom: number } | null>(null)
@@ -489,7 +491,11 @@ export function SurfaceView({
   // 波の絵（lib/scene/oceanField.ts）。風が変わっても波が急に跳ばないよう、風の強さはゆっくり追いかける
   const gl = useThree((s) => s.gl)
   const field = useMemo(() => createOceanField(), [])
-  useEffect(() => () => field.dispose(), [field])
+  useEffect(() => {
+    const list = offscreen.current
+    list.add(field.offscreen)
+    return () => { list.delete(field.offscreen); field.dispose() }
+  }, [field, offscreen])
   const sea = useRef({ wind: -1, state: seaFromWind(0) })
   const seaClock = useRef(Math.random() * 3600)   // 開くたびに、ちがう波から始まる
   const rainFall = useRef({ ...createFalling(), speed: rainFallSpeed(rainAmount) })
@@ -497,14 +503,20 @@ export function SurfaceView({
   const calmView = useRef(false)
   useEffect(() => { calmView.current = window.matchMedia('(prefers-reduced-motion: reduce)').matches }, [])
 
+  // 入口の月に隠れているあいだに、天気の入った景色を何こま描いたか
+  const drawn = useRef(0)
+
   useFrame((state, rawDelta) => {
+    // 描く部品の準備ができるまでは、何も描かない（Prepare.tsx）
+    if (!state.scene.visible) return
     const delta = Math.min(rawDelta, 0.1)
     const u = material.uniforms
     const ease = (name: string, target: number, speed: number) => {
       u[name].value = THREE.MathUtils.lerp(u[name].value, target, Math.min(1, delta * speed))
     }
     u.uTime.value = state.clock.elapsedTime
-    const speed = u.uReady.value < 0.02 ? 1000 : 1.2
+    // 入口の月に隠れているあいだと、まだ霧のなかのときは、見えないので一度に変える
+    const speed = covered || u.uReady.value < 0.02 ? 1000 : 1.2
     ease('uWind', THREE.MathUtils.clamp(windSpeed / 18, 0, 1), speed)
     ease('uRain', THREE.MathUtils.clamp(Math.log1p(rainAmount) / Math.log1p(10), 0, 1), speed)
     ease('uSnow', THREE.MathUtils.clamp(Math.log1p(snowAmount * 4) / Math.log1p(8), 0, 1), speed)
@@ -513,7 +525,7 @@ export function SurfaceView({
     ;(u.uSeaBody.value as THREE.Color).lerp(new THREE.Color(...sky.seaBody), Math.min(1, delta * (speed > 100 ? 1000 : 1.2)))
     ease('uDay', clamp01((sky.horizonLevel - 0.3) / 0.6), speed)
     ease('uColour', sky.colour, speed)
-    ease('uReady', seaReady ? 1 : 0, 1.3)
+    ease('uReady', seaReady ? 1 : 0, covered ? 1000 : 1.3)
     u.uAspect.value = aspect
     u.uTanHalf.value = tanHalf
     u.uSkyHalf.value = (halfWidthDeg * Math.PI) / 180
@@ -624,7 +636,7 @@ export function SurfaceView({
     // 水の中に居るあいだは、水に入った色のまま
     if (!atSurface && moment.current == null) { under = 1; eye = 0.15 }
     u.uUnder.value = under
-    const wind = sea.current.wind < 0 || u.uReady.value < 0.02 ? windSpeed : sea.current.wind + (windSpeed - sea.current.wind) * Math.min(1, delta * 0.3)
+    const wind = sea.current.wind < 0 || speed > 100 ? windSpeed : sea.current.wind + (windSpeed - sea.current.wind) * Math.min(1, delta * 0.3)
     if (Math.abs(wind - sea.current.state.wind) > 0.01 || sea.current.wind < 0) sea.current.state = seaFromWind(wind)
     sea.current.wind = wind
     const waves = sea.current.state
@@ -669,6 +681,8 @@ export function SurfaceView({
       field.draw(gl, waves, seaClock.current + t, delta)
       ;[u.uLong.value, u.uMiddle.value, u.uShort.value] = field.textures()
     }
+    // 3 こま描いて、画面に出たことを確かめてから知らせる
+    if (covered && complete && ++drawn.current === 3) onDrawn?.()
   })
 
   return (

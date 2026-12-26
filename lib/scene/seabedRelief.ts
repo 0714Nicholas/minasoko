@@ -39,8 +39,8 @@ const fragmentShader = `
       float d = length(at) / r;
       sum.x += high * r / radius * exp(-d * d * 1.6);
       if (hash(c + 21.3) < hole) {
-        float k = length(at) / (r * 0.24);
-        float pit = exp(-k * k * k);
+        // 穴の大きさは、盛り上がりの 0.24 倍（72.338 = 1 / 0.24³）
+        float pit = exp(-d * d * d * 72.338);
         sum.x -= high * 0.9 * pit;
         sum.y += pit;
       }
@@ -59,15 +59,22 @@ const fragmentShader = `
   void main() {
     float e = 1.0 / ${SIZE}.0;
     float m = 2.0 * e * ${RELIEF_TILE_M}.0;
-    vec2 here = ground(vUv);
-    vec2 slope = vec2(ground(vUv + vec2(e, 0.0)).x - ground(vUv - vec2(e, 0.0)).x,
-                      ground(vUv + vec2(0.0, e)).x - ground(vUv - vec2(0.0, e)).x) / m;
+    // 真ん中と、右・左・上・下。5 回並べて書かず、くり返しにする。
+    // 上の穴の式を 1 行にまとめたことと合わせて、Windows での準備が 20 秒以上から 0.5 秒ほどになった（絵は同じ）
+    vec2 here = vec2(0.0), slope = vec2(0.0);
+    for (int k = 0; k < 5; k++) {
+      vec2 o = k == 1 ? vec2(e, 0.0) : k == 2 ? vec2(-e, 0.0) : k == 3 ? vec2(0.0, e) : k == 4 ? vec2(0.0, -e) : vec2(0.0);
+      vec2 g = ground(vUv + o);
+      if (k == 0) here = g;
+      slope += g.x * o;
+    }
+    slope /= e * m;
     float tone = 0.5 + noise(vUv, 5.0, 81.0) * 0.30 + noise(vUv, 23.0, 82.0) * 0.22 + noise(vUv, 180.0, 83.0) * 0.30 + noise(vUv, 400.0, 84.0) * 0.30;
     gl_FragColor = vec4(clamp(slope / ${(RELIEF_SLOPE * 2).toFixed(2)} + 0.5, 0.0, 1.0), clamp(tone, 0.0, 1.0), 1.0 - clamp(here.y, 0.0, 1.0));
   }
 `
 
-/** 海底の質感の画像を入れる場所を作る（中身は bakeRelief で描く） */
+/** 海底の質感の画像を入れる場所を作る（中身は createReliefBake で描く） */
 export function createRelief(gl: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   return new THREE.WebGLRenderTarget(SIZE, SIZE, {
     depthBuffer: false,
@@ -80,7 +87,11 @@ export function createRelief(gl: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   })
 }
 
-export function bakeRelief(gl: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget) {
+/** 1 こまに描く帯の高さ（画素）。一度に描くと重いので、何こまかに分ける */
+const STRIP = 128
+
+/** 海底の質感を target に描くもの。draw を、true が返るまで 1 こまに 1 回ずつ呼ぶ */
+export function createReliefBake(target: THREE.WebGLRenderTarget) {
   const material = new THREE.ShaderMaterial({
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader, depthTest: false, depthWrite: false,
@@ -89,10 +100,24 @@ export function bakeRelief(gl: THREE.WebGLRenderer, target: THREE.WebGLRenderTar
   plate.frustumCulled = false
   const stage = new THREE.Scene()
   stage.add(plate)
-  const before = gl.getRenderTarget()
-  gl.setRenderTarget(target)
-  gl.render(stage, new THREE.Camera())
-  gl.setRenderTarget(before)
-  plate.geometry.dispose()
-  material.dispose()
+  const camera = new THREE.Camera()
+  let at = 0
+  return {
+    stage, camera, target,
+    restart() { at = 0 },
+    draw(gl: THREE.WebGLRenderer) {
+      const before = gl.getRenderTarget()
+      target.scissorTest = true
+      target.scissor.set(0, at, SIZE, STRIP)
+      gl.setRenderTarget(target)
+      gl.render(stage, camera)
+      gl.setRenderTarget(before)
+      at = (at + STRIP) % SIZE
+      return at === 0
+    },
+    dispose() {
+      plate.geometry.dispose()
+      material.dispose()
+    },
+  }
 }
