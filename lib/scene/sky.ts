@@ -216,7 +216,12 @@ export type SkyInput = {
   halfWidthDeg: number
   /** その海から出てくる光の割合（Rrs、sr⁻¹）。lib/scene/seaColour.ts の RRS_BANDS の波長ごと。ないときは外洋のふつうの値 */
   rrs?: number[] | null
+  /** 日食で隠れずに残っている、太陽の面の割合 0..1（ふだんは 1） */
+  sunShare?: number
 }
+
+// 日食では、隠れた面積のぶんだけ、画面の光の量を減らす。目は暗さに慣れるので、どんなに欠けても 15% より暗くはしない（作り手が決めた）
+const DARKEST_ECLIPSE = 0.15
 
 export const SKY_COLUMNS = 5
 export const SKY_ROWS = 10
@@ -237,6 +242,8 @@ export type SkyView = {
   moonDisc: Vec3
   /** 海そのものの色（海から出てくる光。目に見える色、sRGB） */
   seaBody: Vec3
+  /** 日食で弱まった、太陽の光の割合（ふだんは 1）。空と海の色には、もう入っている */
+  sunLight: number
 }
 
 // 海から出てくる光の割合（Rrs）を測った波長と、データが届くまでに使う、外洋のふつうの値（クロロフィル 0.1 mg/m³ のころ）
@@ -328,15 +335,18 @@ export function computeSky(input: SkyInput): SkyView {
   // 夜空の光も、同じ割合で返る
   const meanRrs = rrs.reduce((s, v) => s + v, 0) / rrs.length
   lw[0] += Math.PI * NIGHT_SKY * meanRrs * 0.9505; lw[1] += Math.PI * NIGHT_SKY * meanRrs; lw[2] += Math.PI * NIGHT_SKY * meanRrs * 1.089
-  const seaBody = eyeDisplay(lw, adapt).rgb
+  // 日食の暗さ。画面の色は sRGB なので、光の量の割合を 2.2 乗根にして掛ける
+  const sunLight = Math.max(DARKEST_ECLIPSE, Math.min(1, input.sunShare ?? 1))
+  const dim = Math.pow(sunLight, 1 / 2.2)
+  const seaBody = eyeDisplay(lw, adapt).rgb.map((v) => v * dim) as Vec3
   let horizonLevel = 0, colourSum = 0, n = 0
   for (let j = 0; j < SKY_ROWS; j++) {
     for (let i = 0; i < SKY_COLUMNS; i++) {
       const seen = eyeDisplay(cells[j * SKY_COLUMNS + i], adapt)
       const o = (j * SKY_COLUMNS + i) * 4
-      texture[o] = Math.round(seen.rgb[0] * 255)
-      texture[o + 1] = Math.round(seen.rgb[1] * 255)
-      texture[o + 2] = Math.round(seen.rgb[2] * 255)
+      texture[o] = Math.round(seen.rgb[0] * dim * 255)
+      texture[o + 1] = Math.round(seen.rgb[1] * dim * 255)
+      texture[o + 2] = Math.round(seen.rgb[2] * dim * 255)
       texture[o + 3] = 255
       if (j <= 1) { horizonLevel += seen.level; colourSum += seen.colour; n++ }
     }
@@ -348,6 +358,7 @@ export function computeSky(input: SkyInput): SkyView {
     sunDisc: discColour(sun, 1, 0),
     moonDisc: discColour(moon, moonScale, MOON_REDDEN),
     seaBody,
+    sunLight,
   }
 }
 
