@@ -402,7 +402,7 @@
 | 流星群の時期・数・向き・速さ | IMO（国際流星機構）の表をもとにした Wikipedia「[List of meteor showers](https://en.wikipedia.org/wiki/List_of_meteor_showers)」（2026年） | 2027年のしぶんぎ座流星群がいちばん多い時刻は、計算では1月4日 3:28（世界時）。[アメリカ流星協会の予報](https://www.amsmeteors.org/calendar/)は3:30ごろ |
 | 流星群の前後の増え減りと、向きの1日の動き | Jenniskens (1994) | [SPENVIS に載っている表](https://www.spenvis.oma.be/help/background/metdeb/metdeb.html)から |
 | 暗い流れ星の割合 | Dutch Meteor Society の[表](https://faculty.kfupm.edu.sa/PHYS/alshukri/Leonids/datalist.html)（1998年） | 1等級暗くなると、数が2.5〜3.4倍になる |
-| 肉眼で見える星の限界 | Hecht (1947) の式（Schaefer (1990) が星の見え方に使ったもの） | 式の値は [Crumey (2014)](https://academic.oup.com/mnras/article/442/3/2600/1052389) の式20で確かめた。人の目には個人差がある |
+| 肉眼で見える星の限界 | Hecht (1947) の式（Schaefer (1990) が星の見え方に使ったもの） | 暗い空の側は、[星の見え方の式をまとめた資料](https://carlin.udjat.nl/visual/Schaefer.html)に載っている式と0.01等級以内で同じになる。定数の数字は [Crumey (2014)](https://academic.oup.com/mnras/article/442/3/2600/1052389) の式20とも同じだが、明るさの単位の取り方が違い、論文の値とはπ倍ずれる。人の目には個人差がある |
 | 水の光の吸収 | Pope & Fry (1997) | Applied Optics 36(33)。測定値を20 nmごとに読んだもの |
 | 植物プランクトンによる光の減り方 | Morel & Maritorena (2001) | J. Geophys. Res. 106(C4)。表の値を20 nmごとに読んだ、おおよその値 |
 | 当たると光る生き物の数 | Priede ほか (2006) | Deep-Sea Research Part I 53(7)（doi: 10.1016/j.dsr.2006.05.004）。論文の要旨にある3つの値だけを使う |
