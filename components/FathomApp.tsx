@@ -345,17 +345,19 @@ export function FathomApp() {
 
   // その海の月。入口で「月が昇ったばかりです」などと言う。新月のころや雲が多いときは、見えないわけを言う。
   // 雲の量で言葉が変わるので、天気が届くか、取れないと分かるまでは言わない（出した言葉が途中で入れ替わらないように）
-  const minuteNow = Math.floor(Date.now() / 60_000) * 60_000
-  const moonHere = moonState(minuteNow, divePoint.lat, divePoint.lon)
-  const sunUp = sunPosition(minuteNow, divePoint.lat, divePoint.lon).altitude > 0
+  // 空は 1 分に 0.25° 回る。水面では 5 秒ごとに少しずつ動かし、月と星が跳んで見えないようにする。水の中では 1 分ごとで足りる
+  const skyStep = hasDescended ? 60_000 : 5_000
+  const skyNow = Math.floor(Date.now() / skyStep) * skyStep
+  const moonHere = moonState(skyNow, divePoint.lat, divePoint.lon)
+  const sunUp = sunPosition(skyNow, divePoint.lat, divePoint.lon).altitude > 0
   const moonHiddenWord = moonHidden(moonHere.illumination, sunUp, data?.clouds ?? null)
   // 日食や月食のときは、いつもの月の文の代わりに、そのことを言う
-  const eclipse = solarEclipse(minuteNow, divePoint.lat, divePoint.lon)
-  const lunar = lunarEclipse(minuteNow, divePoint.lat, divePoint.lon)
-  const eclipseWord = eclipseWordFor(divePoint, minuteNow, data?.clouds ?? null)
+  const eclipse = solarEclipse(skyNow, divePoint.lat, divePoint.lon)
+  const lunar = lunarEclipse(skyNow, divePoint.lat, divePoint.lon)
+  const eclipseWord = eclipseWordFor(divePoint, skyNow, data?.clouds ?? null)
   const weatherPending = loading || (!data && !weatherError)
   const moonWord = weatherPending || sea.moonriseOffsetMin == null ? null
-    : eclipseWord ?? moonHiddenWord ?? moonWordFor((minuteNow - dive.chosenAt) / 60_000 - sea.moonriseOffsetMin, moonHere.altitude)
+    : eclipseWord ?? moonHiddenWord ?? moonWordFor((skyNow - dive.chosenAt) / 60_000 - sea.moonriseOffsetMin, moonHere.altitude)
 
   // 潜ったときの時刻と天気。浮上したら、入口の 2 行で、そのあいだに海がどう変わったかを言う。
   // 変わっていなければ、いつもの文のまま。30 分たって海が選び直されたら、もう言わない
@@ -368,10 +370,10 @@ export function FathomApp() {
   const moonLine = moonChanged ? `潜っている間に${moonChanged}` : moonWord
   const seaLine = seaChanged ? (moonChanged ? seaChanged : `潜っている間に${seaChanged}`) : seaWord ? `現地はいま${seaWord}` : null
 
-  // 窓と光に使う、その海の空。1 分ごとに計算し直せば十分
-  const sun = data ? sunPosition(minuteNow, data.coord.lat, data.coord.lon) : null
+  // 窓と光に使う、その海の空
+  const sun = data ? sunPosition(skyNow, data.coord.lat, data.coord.lon) : null
   const sunAltitude = sun?.altitude ?? 0
-  const moon = data ? moonState(minuteNow, data.coord.lat, data.coord.lon) : null
+  const moon = data ? moonState(skyNow, data.coord.lat, data.coord.lon) : null
   // 北半球では満ちていく月の右側が光る（南半球では逆）
   const moonSide = moon ? (moon.waxing ? 1 : -1) * ((data?.coord.lat ?? 0) >= 0 ? 1 : -1) : 1
   // 視程 10km で霧なし、500m 以下でいちばん濃い
@@ -704,6 +706,8 @@ export function FathomApp() {
           moonSide={moonSide}
           moonPoleAltitude={moon?.poleAltitude ?? 90}
           moonPoleAzimuth={moon?.poleAzimuth ?? 0}
+          skyPlace={data ? data.coord : null}
+          skyMs={skyNow}
           eclipse={data ? eclipse : null}
           lunar={data ? lunar : null}
           seaName={currentPortName}

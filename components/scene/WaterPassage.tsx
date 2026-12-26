@@ -7,7 +7,8 @@ import type { GazeRef } from '@/lib/scene/gaze'
 import type { UnderwaterLight } from '@/lib/scene/light'
 import { SKY_COLUMNS, SKY_ROWS } from '@/lib/scene/sky'
 import { risingDepth } from '@/lib/schedule/rising'
-import { WATERLINE, entering } from './SurfaceView'
+import { WATERLINE } from '@/lib/scene/surfaceGlsl'
+import { entering } from './SurfaceView'
 
 // 水面を通り抜けるときの眺め：潜って水に入るとき（docs/rules-draft.md「水に入る」）と、浮上するとき（同「浮上する」）。
 //

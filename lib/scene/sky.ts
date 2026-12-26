@@ -42,6 +42,8 @@ const BETA_R = LAMBDAS.map((nm) => {
 })
 const BETA_A = LAMBDAS.map((nm) => (AEROSOL_TAU_550 * Math.pow(nm / 550, -1.3)) / H_AEROSOL)
 const BETA_O = OZONE_SIGMA.map((s) => (s * OZONE_COLUMN) / OZONE_HALF) // 1 km あたり（分布の山で）
+/** 真上へ向かう光が、大気の外までに弱まる分（光学的厚さ、波長ごと） */
+export const VERTICAL_DEPTH = LAMBDAS.map((_, k) => BETA_R[k] * H_RAYLEIGH + BETA_A[k] * H_AEROSOL + BETA_O[k] * OZONE_HALF)
 
 // CIE 1931 の等色関数の近似（Wyman, Sloan & Shirley 2013）
 function g(x: number, mu: number, s1: number, s2: number) {
@@ -246,6 +248,8 @@ export type SkyView = {
   seaBody: Vec3
   /** 日食で弱まった、太陽の光の割合（ふだんは 1）。空と海の色には、もう入っている */
   sunLight: number
+  /** 空の明るさ（cd/m²）の表。並びは texture と同じ。どの星が見えるかを決めるのに使う */
+  luminance: Float32Array
 }
 
 // 海から出てくる光の割合（Rrs）を測った波長と、データが届くまでに使う、外洋のふつうの値（クロロフィル 0.1 mg/m³ のころ）
@@ -361,6 +365,8 @@ export function computeSky(input: SkyInput): SkyView {
     moonDisc: discColour(moon, MOON_SCALE, MOON_REDDEN),
     seaBody,
     sunLight,
+    // 皆既日食のあいだも、影の外の空気が光って、空は真っ暗にはならない（ふだんの昼の 3,000 分の 1 ほど）
+    luminance: new Float32Array(cells.map((c) => c[1] * Math.max(3e-4, input.sunShare ?? 1))),
   }
 }
 
@@ -369,10 +375,20 @@ function discColour(dir: Vec3, scale: number, redden: number): Vec3 {
   const tau = opticalDepthToSpace(OBSERVER, dir.map((v, i) => (i === 1 ? Math.max(v, 0.002) : v)) as Vec3, 16)
   if (!tau) return [0, 0, 0]
   const spec = LAMBDAS.map((l, k) => SOLAR[k] * scale * Math.pow(l / 550, redden) * Math.exp(-tau[k]) * 1e5)
+  return hueOf(spec)
+}
+
+/** 光（波長ごと）の色合い。明るさは、いちばん強い色を 1 にそろえる */
+function hueOf(spec: number[]): Vec3 {
   const xyz = toXYZ(spec)
   const y = xyz[1]
   if (y <= 0) return [0, 0, 0]
   const lin = xyzToLinearRGB(xyz).map((v) => Math.max(0, v / y))
   const max = Math.max(...lin, 1e-6)
   return lin.map((v) => encode(v / max)) as Vec3
+}
+
+/** 温度 kelvin で光る星の、空気を通ったあとの色。air は光が通る空気の厚さ（真上を 1 とする）。低い星ほど赤くなる */
+export function spectrumColour(kelvin: number, air: number): Vec3 {
+  return hueOf(LAMBDAS.map((nm, k) => 1 / Math.pow(nm / 550, 5) / (Math.exp(1.4388e7 / (nm * kelvin)) - 1) * Math.exp(-VERTICAL_DEPTH[k] * air) * 1e6))
 }
