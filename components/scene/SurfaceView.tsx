@@ -11,7 +11,7 @@ import { createOceanField } from '@/lib/scene/oceanField'
 import { heightHere, seaFromWind, WAVE_SETS } from '@/lib/scene/oceanWaves'
 
 // 入口の画面：いま潜っている回の海の、海面に立った眺め（docs/rules-draft.md「入口の画面」）。
-// - 見ている向きは、月の方角（潜る海は月の出で決まるので、潜航の始まりには月が水平線のそばにある）
+// - 見ている向きは、月の方角（潜る海は月が昇って間もない海なので、潜航の始まりには月が水平線の少し上にある）
 // - 空の色は物理で出す（lib/scene/sky.ts）。太陽と月は、本当の高さ・方角・大きさ（直径およそ 0.5°）
 // - 風 → 波の高さと間隔、白波（lib/scene/oceanWaves.ts）、雲 → 空、雨・雪 → 降るもの、視程 → 霧。取得した天気にないもの（雷など）は描かない
 // - 海そのものの色は、その海で人工衛星が測った、海から出てくる光の割合（Rrs）× 降りそそぐ光（lib/scene/sky.ts）

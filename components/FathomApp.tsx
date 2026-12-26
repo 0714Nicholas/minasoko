@@ -7,7 +7,7 @@ import { SLEEP_MINUTES, SurfaceControl } from '@/components/SurfaceControl'
 import { DeepSeaCanvas } from '@/components/scene/DeepSeaCanvas'
 import { DEFAULT_MASTER_VOLUME, useDeepSeaAudio } from '@/hooks/useDeepSeaAudio'
 import { useWeather } from '@/hooks/useWeather'
-import { moonWord as moonWordFor } from '@/lib/scene/moonWord'
+import { moonHidden, moonWord as moonWordFor } from '@/lib/scene/moonWord'
 import { moonChange, weatherChange } from '@/lib/scene/seaChange'
 import { seaPlace, seaPlaceParts } from '@/lib/scene/seaPlace'
 import { rememberShownSea } from '@/lib/scene/shownSea'
@@ -246,14 +246,14 @@ function DataCredit() {
 }
 
 // 入口。画面いっぱいに、いま月が選んでいる海の海面を見せる。
-// ことばは 3 行と「潜る」だけ：どの海か、その海の月の出、いまの天気（docs/rules-draft.md）。人数は出さない
+// ことばは 3 行と「潜る」だけ：どの海か、その海の月、いまの天気（docs/rules-draft.md）。人数は出さない
 function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving }: {
   sea: OwnDive['sea']
   /** その海を選んだ時刻。「データの出典」に、同じ海の緯度と経度を出すために渡す */
   chosenAt: number
   /** 「現地はいま曇っています」、浮上したあとは「雨がやみました」など。新しい天気を受け取るまでは null */
   seaLine: string | null
-  /** 「もうすぐ月が昇ります」、浮上したあとは「潜っている間に月が昇りました」など。分からないときは null */
+  /** 「月が昇ったばかりです」「月は雲に隠れています」、浮上したあとは「潜っている間に月が高くなりました」など。天気が届くまでは null */
   moonLine: string | null
   /** 押した「潜る」を渡す（「浮上する」を同じ高さに出すため） */
   onDive: (button: HTMLElement) => void
@@ -323,7 +323,7 @@ export function FathomApp() {
   const rising = dive.phase === 'rising'
   const divePoint = sea.point
   const weatherName = `${sea.port.name} offshore`
-  const { data, loading } = useWeather(weatherName, divePoint, dive.weatherAt)
+  const { data, loading, error: weatherError } = useWeather(weatherName, divePoint, dive.weatherAt)
 
   const windSpeed = data?.windSpeed ?? 4.2
   const rainAmount = (data?.rain1h ?? 0) + (data?.rain3h ?? 0)
@@ -341,20 +341,21 @@ export function FathomApp() {
   // 海が切り替わって新しい天気を受け取るまでは、前の海の天気を新しい海の名前で言わない
   const seaWord = loading || !seaNow ? null : seaNow.word
 
-  // その海の、月の出。入口で「もうすぐ月が昇ります」「月が昇ったばかりです」などと言う
-  const moonriseOffsetMin = sea.moonriseOffsetMin
+  // その海の月。入口で「月が昇ったばかりです」などと言う。新月のころや雲が多いときは、見えないわけを言う。
+  // 雲の量で言葉が変わるので、天気が届くか、取れないと分かるまでは言わない（出した言葉が途中で入れ替わらないように）
   const minuteNow = Math.floor(Date.now() / 60_000) * 60_000
-  const moonriseInMin = moonriseOffsetMin == null ? null : moonriseOffsetMin - (minuteNow - dive.chosenAt) / 60_000
-  // 長く潜って戻ってきたときは、もう「少し前」ではないので、月のことは言わない
-  const moonWord = moonriseInMin == null || (dive.surfacedAt != null && moonriseInMin < -60) ? null
-    : moonWordFor(moonriseInMin)
+  const moonHere = moonState(minuteNow, divePoint.lat, divePoint.lon)
+  const sunUp = sunPosition(minuteNow, divePoint.lat, divePoint.lon).altitude > 0
+  const moonHiddenWord = moonHidden(moonHere.illumination, sunUp, data?.clouds ?? null)
+  const weatherPending = loading || (!data && !weatherError)
+  const moonWord = weatherPending || sea.moonriseOffsetMin == null ? null
+    : moonHiddenWord ?? moonWordFor((minuteNow - dive.chosenAt) / 60_000 - sea.moonriseOffsetMin, moonHere.altitude)
 
   // 潜ったときの時刻と天気。浮上したら、入口の 2 行で、そのあいだに海がどう変わったかを言う。
   // 変わっていなければ、いつもの文のまま。30 分たって海が選び直されたら、もう言わない
   const [divedFrom, setDivedFrom] = useState<{ at: number, weather: WeatherInput | null } | null>(null)
-  const moonriseMs = moonriseOffsetMin == null ? null : dive.chosenAt + moonriseOffsetMin * 60_000
   const back = dive.surfacedAt != null ? divedFrom : null
-  const moonChanged = back && dive.surfacedAt != null ? moonChange(divePoint, moonriseMs, back.at, dive.surfacedAt) : null
+  const moonChanged = back && dive.surfacedAt != null ? moonChange(divePoint, back.at, dive.surfacedAt, moonHiddenWord == null) : null
   const seaChanged = back?.weather && weatherNow && !loading ? weatherChange(back.weather, weatherNow) : null
   const moonLine = moonChanged ? `潜っている間に${moonChanged}` : moonWord
   const seaLine = seaChanged ? (moonChanged ? seaChanged : `潜っている間に${seaChanged}`) : seaWord ? `現地はいま${seaWord}` : null

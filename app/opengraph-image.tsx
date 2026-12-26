@@ -42,7 +42,7 @@ export default async function OpengraphImage() {
             <span>海底でゆっくり過ごす</span>
           </div>
           <div style={{ marginTop: 28, fontSize: 28, color: 'rgba(235, 245, 252, 0.72)' }}>
-            {'行き先は月が昇るころの海です'}
+            {'行き先は月が昇って間もない海です'}
           </div>
           <div style={{ marginTop: 40, fontSize: 16, letterSpacing: '0.14em', color: 'rgba(255, 255, 255, 0.7)' }}>
             {`LIVE WEATHER FROM ${PORTS.length} REMOTE SEAS · NO SIGN-UP`}

@@ -14,14 +14,13 @@ const WIND_STEP = 2
 const CLOUD_STEP = 25
 
 /**
- * 月の変わりかた。fromMs に潜り、toMs に水面へ戻った。
- * moonriseMs はその海の月の出の時刻（分からないときは null）
+ * 月の変わりかた。fromMs に潜り、toMs に水面へ戻った。潜る海の月は、潜ったときにはもう昇っている（lib/schedule/moonSea.ts）。
+ * visible は、いま月が見えるはずか（lib/scene/moonWord.ts）。見えない月を「高くなりました」とは言わない
  */
-export function moonChange(point: { lat: number, lon: number }, moonriseMs: number | null, fromMs: number, toMs: number): string | null {
-  if (moonriseMs == null || toMs < moonriseMs) return null
+export function moonChange(point: { lat: number, lon: number }, fromMs: number, toMs: number, visible: boolean): string | null {
   const after = moonState(toMs, point.lat, point.lon).altitude
   if (after < SET_DEG) return '月が沈みました'
-  if (fromMs < moonriseMs) return '月が昇りました'
+  if (!visible) return null
   return after - moonState(fromMs, point.lat, point.lon).altitude >= HIGHER_DEG ? '月が高くなりました' : null
 }
 
