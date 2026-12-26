@@ -69,6 +69,10 @@ const EARTH_RADIUS_KM = 6378.14
 export function seenFromSurface(alt: number, distKm: number): number {
   return Math.atan2(Math.sin(alt) - EARTH_RADIUS_KM / distKm, Math.cos(alt))
 }
+/** seenFromSurface の逆：海面から見た高さ（ラジアン）を、地球の中心から見た高さにする */
+export function seenFromCentre(alt: number, distKm: number): number {
+  return alt + Math.asin((EARTH_RADIUS_KM / distKm) * Math.cos(alt))
+}
 
 export function moonState(ms: number, lat: number, lon: number): MoonState {
   const at = places(ms)

@@ -33,12 +33,12 @@ Weather data (c) OpenWeather (https://openweathermap.org/), licensed under the O
 GEBCO Compilation Group (2026) GEBCO 2026 Grid (doi: 10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa)
 (the form of attribution given in section 6.0 of the GEBCO Grid documentation)
 https://www.gebco.net/
-Used in: public/seabed/*.bin and public/seabed/fine/*.bin (made with scripts/make-offshore.py).
-For each sea, the area around the dive points on the high seas off the port in
-lib/scene/ports.ts was cut out with the GEBCO Grid Subsetting App
-(https://download.gebco.net/), averaged down to 384 x 384 points, and land was set to 0 m. For the sonar view, the same data
-was also read (bilinear) into a 49 x 49 grid, 24 km square, around each dive point, with the
-centre set to the depth of the grid cell that holds the point.
+Used in: lib/scene/offshoreData.ts (the depth at each dive point) and lib/scene/seabedSlopes.ts
+(the slope of the seabed there), both made with scripts/make-offshore.py.
+For each place in lib/scene/ports.ts, the area around the dive points on the high seas was cut
+out with the GEBCO Grid Subsetting App (https://download.gebco.net/). Only the depth of the grid
+cell that holds each dive point, and the slope measured between points 500 m to its east, west,
+north and south, are included.
 The GEBCO Grid is used here only as scenery. It is not to be used for navigation or
 for any purpose relating to safety at sea. This app is not endorsed by GEBCO, the IHO
 or the IOC.
@@ -49,9 +49,9 @@ Available online at https://www.marineregions.org/. https://doi.org/10.14284/696
 Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0):
 https://creativecommons.org/licenses/by/4.0/
 Used in: lib/scene/offshoreData.ts (made with scripts/make-offshore.py).
-Changes: for each port in lib/scene/ports.ts, the nearest vertex of the high-seas boundary
-was found, and points on a 0.25-degree grid within 300 km of it that lie inside the high
-seas were kept as dive points. Only these points are included, not the polygons.
+Changes: for each place in lib/scene/ports.ts, the nearest vertex of the high-seas boundary
+(or the place itself, when it lies in the high seas) was found, and points on a 0.25-degree
+grid within 300 km of it that lie inside the high seas were kept as dive points. Only these points are included, not the polygons.
 The boundaries have no legal value; they are used here only to choose where to dive.
 This app is not endorsed by Marine Regions or VLIZ, and VLIZ expresses no opinion on any boundary.
 

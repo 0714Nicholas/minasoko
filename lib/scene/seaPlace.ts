@@ -1,8 +1,8 @@
 import type { FathomPort } from './ports'
 import { shortPlaceName } from '@/lib/weather/seaCondition'
 
-// 潜る点を、目印の港から見た方角で言う（「与那国の南東の海」）。
-// 潜るのは港の沖ではなく、370〜750 km 先の公海なので、近くに聞こえる「沖」とは言わない。
+// 潜る点を、目印の場所から見た方角で言う（「与那国の南東の海」）。
+// 潜るのは目印のすぐ沖ではなく、ふつう 370〜750 km 先の公海なので、近くに聞こえる「沖」とは言わない。
 // 方角は 8 方位。どれだけ離れているかは言わない
 
 const DIRECTIONS = ['北', '北東', '東', '南東', '南', '南西', '西', '北西'] as const
@@ -23,9 +23,10 @@ export function bearingAndKm(from: { lat: number; lon: number }, to: { lat: numb
 
 /** 「与那国の」と「南東の海」。狭い画面では、このあいだでだけ折り返す */
 export function seaPlaceParts(port: FathomPort, point: { lat: number; lon: number }): [string, string] {
-  const { bearingDeg } = bearingAndKm(port, point)
+  const { bearingDeg, km } = bearingAndKm(port, point)
   const direction = DIRECTIONS[Math.round(bearingDeg / 45) % 8]
-  return [`${shortPlaceName(port.label)}の`, `${direction}の海`]
+  // 目印そのものが公海の中にあるとき（ポイント・ネモ）は、真上に潜ることもある
+  return [`${shortPlaceName(port.label)}の`, km < 10 ? '海' : `${direction}の海`]
 }
 
 /** 「与那国の南東の海」 */

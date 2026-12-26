@@ -2,6 +2,8 @@
 
 使い方:
     python -I scripts/make-seacolour.py <occci-<slug>.nc が入ったフォルダ>
+    作り直すのは、.nc がフォルダにある海だけ。ない海は、いまのファイルをそのまま使う（新しい海を足すときに、
+    全部の海の .nc をそろえなくてよいように）。先に scripts/make-offshore.py で、候補点を作っておく。
 
 決まり（docs/rules-draft.md「青」）:
     1. 人工衛星で測った、海から出てくる光の割合（Rrs、6 つの波長）と、植物プランクトンの量（クロロフィル）を使う。
@@ -35,6 +37,7 @@ from scipy.io import netcdf_file
 
 ROOT = Path(__file__).resolve().parent.parent
 BANDS = ['Rrs_412', 'Rrs_443', 'Rrs_490', 'Rrs_510', 'Rrs_560', 'Rrs_665']
+RECORD_BYTES = 12 * 7 * 2  # 1 点の大きさ（12 か月 × 7 つの値 × 16 ビット）
 
 
 def slug(name: str) -> str:
@@ -87,14 +90,28 @@ def main():
     src = Path(sys.argv[1])
     out_dir = ROOT / 'public' / 'seacolour'
     out_dir.mkdir(parents=True, exist_ok=True)
-    for old in out_dir.glob('*.bin'):
-        old.unlink()
+    seas = read_seas()
 
-    for name, plat, plon in read_seas():
-        path = src / f'occci-{slug(name)}.nc'
-        if not path.exists():
-            sys.exit(f'見つからない: {path}')
-        months, lat, lon, data = read_nc(path)
+    # 途中で止まって半端にならないように、足りないものがないかを、先に全部の海で確かめる
+    kept, missing = [], []
+    for name, plat, _ in seas:
+        if (src / f'occci-{slug(name)}.nc').exists():
+            continue
+        old = out_dir / f'{slug(name)}.bin'
+        same_points = old.exists() and old.stat().st_size == len(plat) * RECORD_BYTES
+        (kept if same_points else missing).append(slug(name))
+    if missing:
+        sys.exit(f'.nc がなく、いまのファイルも使えない海がある: {", ".join(missing)}')
+    # もう行かない海のファイルを消す
+    names = {slug(name) for name, _, _ in seas}
+    for old in out_dir.glob('*.bin'):
+        if old.stem not in names:
+            old.unlink()
+
+    for name, plat, plon in seas:
+        if slug(name) in kept:
+            continue
+        months, lat, lon, data = read_nc(src / f'occci-{slug(name)}.nc')
         clim = climatology(months, data)
         # 値があるとみなすのは、短い 5 つの波長の Rrs とクロロフィルがそろっている所（665 nm は 0 に近く、抜けやすい）
         valid = np.isfinite(clim[:, :5]).all(axis=1) & np.isfinite(clim[:, 6])  # [12, 緯度, 経度]
@@ -129,6 +146,7 @@ def main():
         chl_all = records[:, :, 6] / 1000
         print(f'{name:<20} {len(plat):>4} points  chl {chl_all.min():6.3f}..{chl_all.max():6.3f} mg/m3 '
               f'(median {np.median(chl_all):.3f})  farthest {far:4.0f} km  months borrowed: {", ".join(borrowed) or "none"}')
+    print(f'そのまま使う海: {len(kept)}')
 
 
 if __name__ == '__main__':
