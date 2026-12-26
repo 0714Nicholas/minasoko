@@ -10,12 +10,12 @@ import { DEFAULT_MASTER_VOLUME, useDeepSeaAudio } from '@/hooks/useDeepSeaAudio'
 import { useWeather } from '@/hooks/useWeather'
 import { eclipseChange, eclipseWord as eclipseWordFor } from '@/lib/scene/eclipseWord'
 import { showerWord as showerWordFor } from '@/lib/scene/meteors'
-import { CLOUDY, MOON_BEHIND_CLOUDS, moonHidden, moonWord as moonWordFor } from '@/lib/scene/moonWord'
+import { CLOUDY, moonHidden, moonWord as moonWordFor } from '@/lib/scene/moonWord'
 import { moonChange, weatherChange } from '@/lib/scene/seaChange'
 import { seaPlace, seaPlaceParts } from '@/lib/scene/seaPlace'
 import { rememberShownSea } from '@/lib/scene/shownSea'
 import { diveLengthMs } from '@/lib/schedule/sinking'
-import { OVERCAST_WORD, seaCondition, type WeatherInput } from '@/lib/weather/seaCondition'
+import { seaCondition, type WeatherInput } from '@/lib/weather/seaCondition'
 import { sunPosition } from '@/lib/weather/sun'
 import { moonState } from '@/lib/weather/moon'
 import { lunarEclipse, solarEclipse } from '@/lib/weather/eclipse'
@@ -151,9 +151,8 @@ const hudStyles = `
   .sea-landing .landing-link { position: relative; margin-top: 14px; font-size: 11px; text-transform: none; }
   /* 指で押しやすいように、見た目を変えずに、押せる範囲だけを 44px の高さに広げる（下の OpenWeather の文字にはかからない） */
   .sea-landing .landing-link::before { content: ''; position: absolute; inset: -12px -14px -8px; }
-  /* 「潜る」の上と下の 1 行ずつ：何のアプリか、どのくらいかかるか */
-  .landing-note { margin: 0; text-align: center; font-size: 13px; line-height: 1.6; letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.82); text-shadow: 0 1px 3px rgba(2, 8, 16, 0.75), 0 0 22px rgba(2, 8, 16, 0.85); }
-  .landing-note.is-small { font-size: 12px; color: rgba(255, 255, 255, 0.7); }
+  /* 「潜る」の下の 1 行：海底に着くまでの長さ */
+  .landing-note { margin: 0; text-align: center; font-size: 12px; line-height: 1.6; letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.7); text-shadow: 0 1px 3px rgba(2, 8, 16, 0.75), 0 0 22px rgba(2, 8, 16, 0.85); }
   .data-credit { margin: 12px 0 0; font-size: 10px; letter-spacing: 0.04em; color: rgba(255, 255, 255, 0.58); text-shadow: 0 0 6px rgba(2, 5, 10, 0.9); }
   .data-credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
   /* 入口の画面では、ボタンを下にずらさず文章の流れの中に置く（ずらすと下のボタンに重なる） */
@@ -197,7 +196,7 @@ const hudStyles = `
     .nightly-title { font-size: 18px; line-height: 1.4; }
     .nightly-sub { font-size: 11px; }
     .window-slot { min-height: 110px; margin: 6px 0; }
-    .landing-note, .landing-note.is-small { font-size: 11px; }
+    .landing-note { font-size: 11px; }
     .sea-landing .descend-beacon { margin: 2px 0 0; padding: 10px 36px; }
     .sea-landing .landing-link { margin-top: 4px; }
     .sea-landing .landing-link::before { inset: -14px -14px -5px; }
@@ -238,14 +237,14 @@ function DataCredit() {
 }
 
 // 入口。画面いっぱいに、いま月が選んでいる海の海面を見せる。
-// ことばは 3 行と「潜る」だけ：どの海か、その海の月、いまの天気（docs/rules-draft.md）。人数は出さない
+// 見れば分かることは言葉にしない。書くのは、どの海か、その海の月、海底に着くまでの長さと「潜る」だけ（docs/rules-draft.md）
 function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving, isCovered }: {
   sea: OwnDive['sea']
   /** その海を選んだ時刻。「データの出典」に、同じ海の緯度と経度を出すために渡す */
   chosenAt: number
-  /** 「現地はいま荒れています」、浮上したあとは「雨がやみました」など。新しい天気を受け取るまでと、雲のことを月の行で言うときは null */
+  /** 浮上したあとに、潜っている間に変わった天気。「雨がやみました」など。いまの天気は見れば分かるので、ふだんは null */
   seaLine: string | null
-  /** 「月が昇ったばかりです」「現地はいま月が雲に隠れています」、浮上したあとは「潜っている間に月が高くなりました」など。日食・月食・流星群のときは、そのこと。天気が届くまでは null */
+  /** 「月が昇ったばかりです」「月は雲に隠れています」、浮上したあとは「潜っている間に月が高くなりました」など。日食・月食・流星群のときは、そのこと。天気が届くまでは null */
   moonLine: string | null
   /** 押した「潜る」を渡す（「浮上する」を同じ高さに出すため） */
   onDive: (button: HTMLElement) => void
@@ -273,9 +272,6 @@ function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving, is
       <div className="window-slot" aria-hidden="true" />
 
       <div className="landing-inner">
-        <p className="landing-note font-mincho">
-          <span className="phrase">海の中で集中したり</span><span className="phrase">休んだりするアプリです</span>
-        </p>
         <button
           type="button"
           className={`descend-beacon in-flow ${isLeaving ? 'is-leaving' : ''}`}
@@ -284,10 +280,7 @@ function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving, is
         >
           <span className="descend-word font-mincho">潜る</span>
         </button>
-        <p className="landing-note is-small font-mincho">
-          <span className="phrase">この海は</span><span className="phrase">海底まで約{minutesToSeabed}分です</span><br />
-          <span className="phrase">時間は潜ってから選べます</span>
-        </p>
+        <p className="landing-note font-mincho">海底まで約{minutesToSeabed}分</p>
         <a className="hud-btn landing-link" href="/rules" onClick={() => rememberShownSea(chosenAt)}><span className="font-mincho">このアプリについて</span></a>
         <DataCredit />
       </div>
@@ -359,10 +352,8 @@ export function FathomApp() {
     ? eclipseChange(divePoint, back.at, dive.surfacedAt, (data?.clouds ?? 0) < CLOUDY) ?? moonChange(divePoint, back.at, dive.surfacedAt, moonHiddenWord == null)
     : null
   const seaChanged = back?.weather && weatherNow && !loading ? weatherChange(back.weather, weatherNow) : null
-  // 月の行がもう雲のことを言っていて、天気も「曇っています」のときは、同じことを 2 行で言わずに 1 行にする
-  const cloudsSaid = !moonChanged && !seaChanged && seaWord === OVERCAST_WORD && moonWord != null && moonWord.includes('雲')
-  const moonLine = moonChanged ? `潜っている間に${moonChanged}` : cloudsSaid && moonWord === MOON_BEHIND_CLOUDS ? '現地はいま月が雲に隠れています' : moonWord
-  const seaLine = cloudsSaid ? null : seaChanged ? (moonChanged ? seaChanged : `潜っている間に${seaChanged}`) : seaWord ? `現地はいま${seaWord}` : null
+  const moonLine = moonChanged ? `潜っている間に${moonChanged}` : moonWord
+  const seaLine = seaChanged ? (moonChanged ? seaChanged : `潜っている間に${seaChanged}`) : null
 
   // 窓と光に使う、その海の空
   const sun = data ? sunPosition(skyNow, data.coord.lat, data.coord.lon) : null
@@ -596,7 +587,7 @@ export function FathomApp() {
   const currentPortName = sea.port.name
   const currentPortLabel = sea.port.label
 
-  // ロック画面に、いま潜っている海と、その海の様子を出す（「小笠原諸島からずっと西の海（いまは穏やかです）」）。
+  // ロック画面に、いま潜っている海と、その海の様子を出す（「小笠原諸島の西の海（いまは穏やかです）」）。
   // 海を切り替えた直後は、新しい天気が届くまで海の名前だけにする（前の海の天気を出さない）。数字は出さない
   const nowPlayingPlace = currentPortLabel ? seaPlace(sea.port, sea.point) : SITE_NAME
   const nowPlayingTitle = seaWord ? `${nowPlayingPlace}（いまは${seaWord}）` : nowPlayingPlace

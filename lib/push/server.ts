@@ -108,7 +108,7 @@ export async function fetchSeaWeather(origin: string, atMs: number): Promise<Sea
   }
 }
 
-// 例：「スヴァールバルからずっと北の海です。いまは吹雪いています。」（風や気温の数字は出さない）
+// 例：「スヴァールバルの北の海です。いまは吹雪いています。」（風や気温の数字は出さない）
 function seaText(atMs: number, weather: SeaWeather): string {
   const { port, point } = seaForDive(atMs)
   const place = seaPlace(port, point)
