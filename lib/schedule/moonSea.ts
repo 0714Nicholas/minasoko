@@ -1,14 +1,17 @@
 import { PORTS, type FathomPort } from '@/lib/scene/ports'
 import { OFFSHORE } from '@/lib/scene/offshoreData'
-import { moonEquatorial, RISE_ALTITUDE, seenFromSurface } from '@/lib/weather/moon'
+import { SEA_WEIGHTS, WEIGHTS_FROM } from '@/lib/schedule/seaWeights'
+import { moonEquatorial, RISE_ALTITUDE, seenFromCentre } from '@/lib/weather/moon'
 
 // 潜る海の決まり（docs/rules-draft.md「海の決め方」）：
-// 24 の海の沖の公海の候補点のうち、開いた時刻に月が水平線から 2° 以上昇っていて、いちばん最近昇った点を選ぶ。
-// 時刻だけで決まる。使う人は選べない。サーバーは要らない。
+// 1. 時間を 30 分ごとに区切る。その 30 分のあいだ、昇って間もない月が低く見える海を、全部の海の中から集める。
+// 2. 集めた海の中から、くじで 1 つに決める。どの海も同じ割合で出るように、当たりやすさを変えてある（seaWeights.ts）。
+// 3. その海の公海の候補点のうち、いま月が 2° 以上昇っていて、いちばん最近昇った点に潜る。
+// くじの数は時刻と海の名前だけで決まるので、同じ 30 分に開いた人は、みんな同じ海になる。使う人は選べない。サーバーは要らない。
 
 export type DiveSea = {
   port: FathomPort
-  /** 潜る点（沖の公海） */
+  /** 潜る点（公海） */
   point: { lat: number; lon: number }
   /** その点の海底の水深（m、GEBCO 2026 Grid） */
   seabedDepth: number
@@ -19,89 +22,170 @@ export type DiveSea = {
 }
 
 const RAD = Math.PI / 180
-// 月がこれより低い海は選ばない（海面から見た高さ、度。月 4 つ分ほど）。
-// 昇ってすぐの月は水平線にかかっていて、入口の言葉と画面の月が合わないため（作り手が決めた）
+/** 1 つの海が続く長さ。通知の時刻も 30 分きざみなので、通知の海と、開いたときの海がそろう */
+export const SLOT_MS = 30 * 60_000
+
+// ここからの 5 つは、作り手が決めた。高さは、海面から見た高さ（度）
+// 月がこれより低い海は選ばない（月 4 つ分ほど）。昇ってすぐの月は水平線にかかっていて、入口の言葉と画面の月が合わないため
 const MIN_ALTITUDE = 2
-const SPAN_MIN = 360 // 6 時間前までさかのぼって月の出を探す（いちばん長くても 4 時間ほど前に見つかる）
+// 月がこれより高い海は、くじに入れない。スマホの入口では、月が 17° あたりから上の文字に重なり始める
+const MAX_ALTITUDE = 19
+// 昇ってから、これより長くたった海は、くじに入れない（分）
+const FRESH_MIN = 100
+// ただし、月がこれより低ければ、昇ってからこれだけ（分）たっていてもよい。極地の月は、低いまま、ゆっくり昇っていくため
+const LOW_ALTITUDE = 9
+const SLOW_MIN = 300
+
+const SPAN_MIN = 360 // 6 時間前までさかのぼって月の出を探す（SLOW_MIN と、海が続く 30 分を足したより長くする）
 const STEP_MIN = 5 // 5 分ごとに月の高さを見て、そのあいだは直線でつなぐ
-const SAMPLES = SPAN_MIN / STEP_MIN + 1
+const SIN_RISE = Math.sin(RISE_ALTITUDE * RAD)
 
-type Candidate = { port: FathomPort; index: number; lat: number; lon: number; depth: number; sinLat: number; cosLat: number }
+type Sea = {
+  port: FathomPort
+  /** くじで使う、海ごとの決まった数と、当たりやすさ（年ごと） */
+  key: number
+  weights: number[]
+  /** 候補点の向き（地球の中心から見た長さ 1 の矢印。x は経度 0、z は北極）。x, y, z の順に並べる */
+  dirs: Float64Array
+}
 
-let candidates: Candidate[] | null = null
-function allCandidates(): Candidate[] {
-  if (candidates) return candidates
-  const list: Candidate[] = []
-  for (const port of PORTS) {
-    const sea = OFFSHORE[port.name]
-    if (!sea) continue
-    for (let i = 0; i < sea.points.length; i += 2) {
-      const lat = sea.points[i], lon = sea.points[i + 1]
-      list.push({ port, index: i / 2, lat, lon, depth: sea.depths[i / 2], sinLat: Math.sin(lat * RAD), cosLat: Math.cos(lat * RAD) })
+/** 名前から、いつも同じ 32 ビットの数を作る（FNV-1a） */
+function keyOf(name: string): number {
+  let h = 0x811c9dc5
+  for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 0x01000193)
+  return h
+}
+
+let seas: Sea[] | null = null
+function allSeas(): Sea[] {
+  if (seas) return seas
+  seas = PORTS.filter((port) => OFFSHORE[port.name]).map((port) => {
+    const { points } = OFFSHORE[port.name]
+    const dirs = new Float64Array((points.length / 2) * 3)
+    for (let i = 0, d = 0; i < points.length; i += 2) {
+      const lat = points[i] * RAD, lon = points[i + 1] * RAD
+      dirs[d++] = Math.cos(lat) * Math.cos(lon)
+      dirs[d++] = Math.cos(lat) * Math.sin(lon)
+      dirs[d++] = Math.sin(lat)
+    }
+    return { port, key: keyOf(port.name), weights: SEA_WEIGHTS[port.name] ?? [1], dirs }
+  })
+  return seas
+}
+
+/** 月の向き（候補点の矢印と同じ軸）と距離。候補点の矢印との内積が、地球の中心から見た月の高さの sin になる */
+type Moon = { x: number; y: number; z: number; dist: number }
+function moonAt(ms: number): Moon {
+  const m = moonEquatorial(ms)
+  const lon = m.ra - m.sidereal // 月の真下の経度
+  return { x: Math.cos(m.dec) * Math.cos(lon), y: Math.cos(m.dec) * Math.sin(lon), z: Math.sin(m.dec), dist: m.dist }
+}
+/** 海面から見た高さ（度）を、地球の中心から見た高さの sin にする */
+const sinSeen = (altitude: number, m: Moon) => Math.sin(seenFromCentre(altitude * RAD, m.dist))
+
+/** その時刻に、昇って間もない月が低く見える点が、それぞれの海にあるか */
+function lowMoonSeas(ms: number): boolean[] {
+  const now = moonAt(ms), fresh = moonAt(ms - FRESH_MIN * 60_000), past = moonAt(ms - SLOW_MIN * 60_000)
+  const min = sinSeen(MIN_ALTITUDE, now), low = sinSeen(LOW_ALTITUDE, now), max = sinSeen(MAX_ALTITUDE, now)
+  return allSeas().map(({ dirs }) => {
+    for (let i = 0; i < dirs.length; i += 3) {
+      const x = dirs[i], y = dirs[i + 1], z = dirs[i + 2]
+      const s = x * now.x + y * now.y + z * now.z
+      if (s < min || s > max) continue
+      if (y * now.x - x * now.y >= 0) continue // もう沈んでいく途中（月の真下より東にある）
+      // 前の時刻に水平線の下にあったなら、そのあとに昇った
+      const before = s <= low ? past : fresh
+      if (x * before.x + y * before.y + z * before.z < SIN_RISE) return true
+    }
+    return false
+  })
+}
+
+/** その 30 分のくじに入る海（PORTS の何番目か）。30 分の初めにも終わりにも、低い月が見えるもの */
+export function seasInSlot(slot: number): number[] {
+  const start = lowMoonSeas(slot * SLOT_MS), end = lowMoonSeas((slot + 1) * SLOT_MS)
+  return start.flatMap((ok, i) => (ok && end[i] ? [i] : []))
+}
+
+/** 30 分の区切りと海から、0 と 1 のあいだの決まった数を作る（くじ）。並びに偏りが出ないように、よくかき混ぜる */
+function draw(slot: number, key: number): number {
+  let h = (key + Math.imul(slot, 0x9e3779b1)) | 0
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b)
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35)
+  h ^= h >>> 16
+  return ((h >>> 0) + 0.5) / 2 ** 32
+}
+
+/** 渡した海の候補点のうち、いま月が 2° 以上昇っていて、いちばん最近昇った点 */
+function latestRise(list: Sea[], ms: number): { sea: Sea; index: number; agoMin: number } | null {
+  // k = 0 がいま。月の位置は場所によらないので、先に時刻ごとに求めておく
+  const moons = Array.from({ length: SPAN_MIN / STEP_MIN + 1 }, (_, k) => moonAt(ms - k * STEP_MIN * 60_000))
+  const min = sinSeen(MIN_ALTITUDE, moons[0])
+  let best: { sea: Sea; index: number; agoMin: number } | null = null
+  for (const sea of list) {
+    for (let i = 0; i < sea.dirs.length; i += 3) {
+      const x = sea.dirs[i], y = sea.dirs[i + 1], z = sea.dirs[i + 2]
+      const sinAlt = (m: Moon) => x * m.x + y * m.y + z * m.z
+      let cur = sinAlt(moons[0])
+      if (cur < min || cur <= sinAlt(moons[1])) continue // まだ低いか、もう沈んでいく途中
+      // いまからさかのぼって、月の出（下から上へ変わる所）を探す。もっと最近昇った点がもうあれば、そこでやめる
+      for (let k = 0; k + 1 < moons.length && k * STEP_MIN < (best?.agoMin ?? Infinity); k++) {
+        const prev = sinAlt(moons[k + 1])
+        if (prev < SIN_RISE && cur >= SIN_RISE) {
+          const agoMin = (k + (cur - SIN_RISE) / (cur - prev)) * STEP_MIN
+          if (!best || agoMin < best.agoMin) best = { sea, index: i / 3, agoMin }
+          break
+        }
+        cur = prev
+      }
     }
   }
-  candidates = list
-  return list
+  return best
 }
 
-/** ひとりで潜るときの点：その港からいちばん近い公海の点（候補点の最後に入っている） */
-export function nearestOffshorePoint(port: FathomPort): { lat: number; lon: number } {
-  const sea = OFFSHORE[port.name]
-  return sea ? { lat: sea.nearest[0], lon: sea.nearest[1] } : { lat: port.lat, lon: port.lon }
+const slotCache = new Map<number, Sea>()
+/** その 30 分の海を、くじで決める。当たりやすさが 2 倍の海は、2 倍選ばれやすい */
+function seaOfSlot(slot: number): Sea {
+  const hit = slotCache.get(slot)
+  if (hit) return hit
+  const all = allSeas()
+  const year = new Date(slot * SLOT_MS).getUTCFullYear() - WEIGHTS_FROM
+  let chosen: Sea | null = null
+  let first = Infinity
+  for (const i of seasInSlot(slot)) {
+    const { key, weights } = all[i]
+    const t = -Math.log(draw(slot, key)) / weights[((year % weights.length) + weights.length) % weights.length]
+    if (t < first) { first = t; chosen = all[i] }
+  }
+  // 低い月が見える海が 1 つもない 30 分（多い年で 200 回に 1 回ほど）は、全部の海の中で、いちばん最近昇った点のある海にする
+  const sea = chosen ?? latestRise(all, slot * SLOT_MS)?.sea ?? all[0]
+  if (slotCache.size > 64) slotCache.clear()
+  slotCache.set(slot, sea)
+  return sea
 }
 
-function nearestCandidate(port: FathomPort): Candidate {
-  const sea = OFFSHORE[port.name]
-  const lat = sea.nearest[0], lon = sea.nearest[1]
-  return { port, index: sea.depths.length - 1, lat, lon, depth: sea.depths[sea.depths.length - 1], sinLat: Math.sin(lat * RAD), cosLat: Math.cos(lat * RAD) }
+/** その海の候補点のうち、いま月がいちばん高く見える点 */
+function highestMoon({ dirs }: Sea, ms: number): number {
+  const m = moonAt(ms)
+  let best = 0, top = -2
+  for (let i = 0; i < dirs.length; i += 3) {
+    const s = dirs[i] * m.x + dirs[i + 1] * m.y + dirs[i + 2] * m.z
+    if (s > top) { top = s; best = i / 3 }
+  }
+  return best
 }
 
 function choose(startMs: number): DiveSea {
-  // 月の位置（赤経・赤緯と、経度 0 の恒星時）は場所によらないので、先に時刻ごとに求めておく。k = 0 が 6 時間前、最後がいま
-  const sinDec = new Float64Array(SAMPLES), cosDec = new Float64Array(SAMPLES), hourAt0 = new Float64Array(SAMPLES)
-  const now = SAMPLES - 1
-  let distKm = 0
-  for (let k = 0; k < SAMPLES; k++) {
-    const m = moonEquatorial(startMs - (now - k) * STEP_MIN * 60_000)
-    sinDec[k] = Math.sin(m.dec)
-    cosDec[k] = Math.cos(m.dec)
-    hourAt0[k] = m.sidereal - m.ra
-    distKm = m.dist
-  }
-  const sinRise = Math.sin(RISE_ALTITUDE * RAD)
-
-  let best: Candidate | null = null
-  let bestAgo = Infinity
-  let fallback: Candidate | null = null
-  let fallbackGap = Infinity
-  for (const c of allCandidates()) {
-    const lonRad = c.lon * RAD
-    const sinAlt = (k: number) => c.sinLat * sinDec[k] + c.cosLat * cosDec[k] * Math.cos(hourAt0[k] + lonRad)
-    let cur = sinAlt(now)
-    if (cur <= sinAlt(now - 1)) continue // もう沈んでいく途中
-    const altitude = seenFromSurface(Math.asin(cur), distKm) / RAD
-    // どの海の月も低すぎるときのため（起きないはずだが）、いちばん 2° に近い点も覚えておく
-    const gap = Math.abs(altitude - MIN_ALTITUDE)
-    if (gap < fallbackGap) { fallbackGap = gap; fallback = c }
-    if (altitude < MIN_ALTITUDE) continue
-    // いまからさかのぼって、月の出（下から上へ変わる所）を探す。もっと最近昇った点がもうあれば、そこでやめる
-    for (let k = now; k > 0 && (now - k) * STEP_MIN < bestAgo; k--) {
-      const prev = sinAlt(k - 1)
-      if (prev < sinRise && cur >= sinRise) {
-        const ago = (now - k + (cur - sinRise) / (cur - prev)) * STEP_MIN
-        if (ago < bestAgo) { bestAgo = ago; best = c }
-        break
-      }
-      cur = prev
-    }
-  }
-  const chosen = best ?? fallback ?? nearestCandidate(PORTS[0])
+  const sea = seaOfSlot(Math.floor(startMs / SLOT_MS))
+  const rise = latestRise([sea], startMs)
+  const { points, depths } = OFFSHORE[sea.port.name]
+  const index = rise?.index ?? highestMoon(sea, startMs) // 月の出が見つからないことは、まずない。そのときも、月は見えるようにする
   return {
-    port: chosen.port,
-    point: { lat: chosen.lat, lon: chosen.lon },
-    seabedDepth: chosen.depth,
-    pointIndex: chosen.index,
-    moonriseOffsetMin: best ? -Math.round(bestAgo) : null,
+    port: sea.port,
+    point: { lat: points[index * 2], lon: points[index * 2 + 1] },
+    seabedDepth: depths[index],
+    pointIndex: index,
+    moonriseOffsetMin: rise ? -Math.round(rise.agoMin) : null,
   }
 }
 

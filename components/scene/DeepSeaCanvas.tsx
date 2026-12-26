@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { GazeRef } from '@/lib/scene/gaze'
@@ -12,7 +12,6 @@ import { SeabedFloor } from './SeabedFloor'
 import { LampGlow } from './LampGlow'
 import { SeaLights } from './SeaLights'
 import { lampOn } from '@/lib/scene/seaLights'
-import { OFFSHORE } from '@/lib/scene/offshoreData'
 import { SurfaceLight } from './SurfaceLight'
 import { SoundBubbles } from './SoundVisuals'
 import { Prepare } from './Prepare'
@@ -48,7 +47,7 @@ export interface DeepSeaCanvasProps {
   lunar?: LunarEclipse | null
   /** 天気を取得できたか。できるまで海面は霧のなか */
   seaReady?: boolean
-  /** 入口の月（components/Opening.tsx）に隠れているあいだ。景色は、ゆっくりではなく一度に変える */
+  /** 入口の月（components/Opening.tsx）に隠れているあいだと、画面を長く消していて海が替わるあいだ。景色は、ゆっくりではなく一度に変える */
   covered?: boolean
   /** 入口の景色に欠かせない天気が届いた（または、届かないと分かった） */
   complete?: boolean
@@ -97,18 +96,28 @@ export interface DeepSeaCanvasProps {
 }
 
 const FLAT: [number, number] = [0, 0]
-const slopeCache = new Map<string, [number, number]>()
-/** その点の海底の傾き [東へ, 北へ]（lib/scene/offshoreData.ts）。分からなければ平ら */
-function seabedSlope(seaName: string | null | undefined, pointIndex: number | undefined): [number, number] {
-  if (!seaName || pointIndex == null) return FLAT
-  const key = `${seaName}|${pointIndex}`
-  let s = slopeCache.get(key)
-  if (!s) {
-    const list = OFFSHORE[seaName]?.slopes
-    s = list && list.length > pointIndex * 2 + 1 ? [list[pointIndex * 2], list[pointIndex * 2 + 1]] : FLAT
-    slopeCache.set(key, s)
-  }
-  return s
+const SLOPES_AFTER_MS = 4000
+/**
+ * その点の海底の傾き [東へ, 北へ]（lib/scene/seabedSlopes.ts）。分からなければ平ら。
+ * 全部の海のぶんで大きいのに、着地するまで使わない（いちばん浅い海でも 47 秒かかる）。
+ * 入口の邪魔にならないように、入口が見えて落ち着いてから読み込む
+ */
+function useSeabedSlope(seaName: string | null | undefined, pointIndex: number | undefined, covered: boolean): [number, number] {
+  const [slopes, setSlopes] = useState<Record<string, number[]> | null>(null)
+  useEffect(() => {
+    if (covered || slopes) return
+    let gone = false
+    const id = window.setTimeout(() => {
+      import('@/lib/scene/seabedSlopes')
+        .then((m) => { if (!gone) setSlopes(m.SEABED_SLOPES) })
+        .catch(() => { /* 読めなければ、平らなまま */ })
+    }, SLOPES_AFTER_MS)
+    return () => { gone = true; window.clearTimeout(id) }
+  }, [covered, slopes])
+  const list = slopes && seaName ? slopes[seaName] : undefined
+  return useMemo(() => (
+    list && pointIndex != null && list.length > pointIndex * 2 + 1 ? [list[pointIndex * 2], list[pointIndex * 2 + 1]] : FLAT
+  ), [list, pointIndex])
 }
 
 // 水の中の背景：下を向いて見える水の色（その海から上がってくる光）。
@@ -156,6 +165,7 @@ function Gaze({ gaze, children }: { gaze: GazeRef, children: ReactNode }) {
 export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
   const gaze = useRef<GazeRef['current']>({ pitch: 0, seaBody: [0, 0, 0] })
   const offscreen = useRef(new Set<Offscreen>())
+  const slope = useSeabedSlope(props.seaName, props.seabed?.pointIndex, props.covered ?? false)
   const lightLevel = props.light ? props.light.level : 1
   const lightColor = props.light ? props.light.color : null
   // 沈む途中で灯りを消す。浮上ではつけたまま
@@ -228,7 +238,7 @@ export function DeepSeaCanvas(props: DeepSeaCanvasProps) {
             seabedM={props.seabed?.depthM ?? null}
             sinkSpeed={props.sinkSpeed ?? 0}
             riseSpeed={props.riseSpeed ?? 0}
-            slope={seabedSlope(props.seaName, props.seabed?.pointIndex)}
+            slope={slope}
             place={`${props.seaName ?? ''}|${props.seabed?.pointIndex ?? 0}`}
             viewAzimuth={props.moonAzimuth ?? 90}
             light={props.light}

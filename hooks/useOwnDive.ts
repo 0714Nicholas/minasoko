@@ -8,6 +8,10 @@ import { diveLengthMs, landingProgress, sinkingDepth, sinkingSpeed } from '@/lib
 // 水面で待つあいだに月が動いたら、海を選び直す間隔。
 // 30 分で月は 5〜7° ほど昇る。それより長く待つと、月が入口の文字まで昇ってしまう（docs/rules-draft.md「場所」）
 const RECHOOSE_MS = 30 * 60 * 1000
+// 海を替える前に、入口のことばと景色が消えるのを待つ時間。消えてから替えるので、月や空が跳んで見えない
+const CHANGE_MS = 1800
+// 選び直す時刻に、これより遅れて気づいたら、画面を長く消していたということ
+const SLEPT_MS = 10 * 1000
 // 天気を取り直す間隔。海底には好きなだけ居られるので、「いま雨」を古いままにしない
 const WEATHER_MS = 30 * 60 * 1000
 
@@ -16,6 +20,11 @@ export type OwnDive = {
   sea: DiveSea & { diveMs: number }
   /** その海を選んだ時刻 */
   chosenAt: number
+  /**
+   * もうすぐ海が替わる（水面で待つあいだに 30 分たった）。slow：入口が消えるのを待ってから替わる。
+   * now：画面を長く消していたあとなので、前の海を見せずに、すぐ替わる
+   */
+  changing: 'slow' | 'now' | null
   /** 天気を取る時刻の区切り。変わったら取り直す */
   weatherAt: number
   /** 「潜る」を押した時刻。まだ水面にいるあいだは null */
@@ -65,13 +74,25 @@ export function useOwnDive(): OwnDive {
           setStartedAt(null)
           setSurfacedAt(t)
         }
-      } else if (startedAt == null && t - (surfacedAt ?? chosenAt) >= RECHOOSE_MS) {
-        setChosenAt(t)
-        setSurfacedAt(null)
       }
     }, rising ? 100 : 1000)
     return () => window.clearInterval(id)
-  }, [chosenAt, rising, startedAt, surfacedAt])
+  }, [rising])
+
+  // 水面で待つあいだに月が動いたら、海を選び直す
+  const since = surfacedAt ?? chosenAt
+  const late = startedAt == null ? now - since - RECHOOSE_MS : -1
+  const changing = late < 0 ? null : late < SLEPT_MS ? 'slow' : 'now'
+  useEffect(() => {
+    if (!changing) return
+    const id = window.setTimeout(() => {
+      const t = Date.now()
+      setNow(t)
+      setChosenAt(t)
+      setSurfacedAt(null)
+    }, changing === 'now' ? 0 : CHANGE_MS)
+    return () => window.clearTimeout(id)
+  }, [changing])
 
   const sea = useMemo(() => {
     const s = seaForDive(chosenAt)
@@ -98,10 +119,13 @@ export function useOwnDive(): OwnDive {
     return ms
   }
 
+  // 海が替わるまぎわには、前の海の天気を取り直さない
+  const weatherNow = changing ? since + RECHOOSE_MS - 1 : now
   return {
     sea,
     chosenAt,
-    weatherAt: Math.max(roseAt, chosenAt + Math.floor(Math.max(0, now - chosenAt) / WEATHER_MS) * WEATHER_MS),
+    changing,
+    weatherAt: Math.max(roseAt, chosenAt + Math.floor(Math.max(0, weatherNow - chosenAt) / WEATHER_MS) * WEATHER_MS),
     startedAt,
     phase,
     depthM: phase === 'surface' ? 0 : rising ? risingDepth(now - rising.at, rising.fromM, rising.ms) : sinkingDepth(elapsed, sea.seabedDepth, sea.diveMs),

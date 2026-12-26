@@ -35,6 +35,8 @@ import { useSelfSeed } from '@/hooks/useSelfSeed'
 
 // 海底のことばは、着いてから 5 分で消える。そのあとは、浮上するまで何も出さない
 const SEABED_WORDS_MS = 5 * 60 * 1000
+// 入口で海が替わったあと、天気が届かなくても、これだけ待ったらことばを出す
+const WORDS_WAIT_MS = 4000
 
 const hudStyles = `
   @import url('https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;500&display=swap');
@@ -238,7 +240,7 @@ function DataCredit() {
 
 // 入口。画面いっぱいに、いま月が選んでいる海の海面を見せる。
 // 見れば分かることは言葉にしない。書くのは、どの海か、その海の月、海底に着くまでの長さと「潜る」だけ（docs/rules-draft.md）
-function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving, isCovered }: {
+function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving, isCovered, away }: {
   sea: OwnDive['sea']
   /** その海を選んだ時刻。「データの出典」に、同じ海の緯度と経度を出すために渡す */
   chosenAt: number
@@ -251,11 +253,18 @@ function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving, is
   isLeaving: boolean
   /** 入口の月に隠れているあいだ。見えないボタンを押せないようにする */
   isCovered: boolean
+  /** 海が替わるあいだ、ことばを消しておく。now：ゆっくりではなく、すぐに消す */
+  away: OwnDive['changing']
 }) {
   // その海の深さで決まる、海底に着くまでの長さ（いちばん浅い海で 1 分弱、深い海で 36 分ほど）
   const minutesToSeabed = Math.max(1, Math.round(diveLengthMs(sea.seabedDepth) / 60_000))
   return (
-    <div aria-hidden={isLeaving} inert={isCovered} className="landing-stage sea-landing" style={{ opacity: isLeaving ? 0 : 1 }}>
+    <div
+      aria-hidden={isLeaving || away != null}
+      inert={isCovered || away != null}
+      className="landing-stage sea-landing"
+      style={{ opacity: isLeaving || away ? 0 : 1, transition: away === 'now' ? 'none' : undefined }}
+    >
       <div className="nightly font-mincho">
         <div className="nightly-title">
           <SeaPlaceText parts={seaPlaceParts(sea.port, sea.point)} />
@@ -341,6 +350,15 @@ export function FathomApp() {
   const lunar = lunarEclipse(skyNow, divePoint.lat, divePoint.lon)
   const specialWord = eclipseWordFor(divePoint, skyNow, data?.clouds ?? null) ?? showerWordFor(divePoint, skyNow, data?.clouds ?? null)
   const weatherPending = loading || (!data && !weatherError)
+  // 入口で待つあいだに海が替わるときは、ことばを消し、景色を霧に入れてから替えて、新しい海の天気が届いたら出す
+  const [away, setAway] = useState(dive.changing)
+  useEffect(() => {
+    if (dive.changing) { setAway(dive.changing); return }
+    if (!away) return
+    const id = window.setTimeout(() => setAway(null), weatherPending ? WORDS_WAIT_MS : 0)
+    return () => window.clearTimeout(id)
+  }, [away, dive.changing, weatherPending])
+  const entranceAway = dive.changing ?? away
   const moonWord = weatherPending || sea.moonriseOffsetMin == null ? null
     : specialWord ?? moonHiddenWord ?? moonWordFor((skyNow - dive.chosenAt) / 60_000 - sea.moonriseOffsetMin, moonHere.altitude)
 
@@ -703,8 +721,8 @@ export function FathomApp() {
           snowAmount={snowAmount}
           fog={fog}
           sunAltitude={sunAltitude}
-          seaReady={Boolean(seaNow) && !loading}
-          covered={opening === 'covered'}
+          seaReady={Boolean(seaNow) && !loading && !entranceAway}
+          covered={opening === 'covered' || entranceAway === 'now'}
           complete={!weatherPending}
           onDrawn={handleDrawn}
           onPrepared={handlePrepared}
@@ -749,6 +767,7 @@ export function FathomApp() {
           onDive={handleDive}
           isLeaving={beaconLeaving}
           isCovered={opening === 'covered'}
+          away={entranceAway}
         />
       ) : null}
 

@@ -329,7 +329,7 @@ const fragmentShader = `
     // 太陽と月の円盤（本当の大きさ）。とても明るいので、まわりの暗さとは別に、目に色が見える。
     // どちらも、空に貼るのではなく、空の光に足す（手前の空気の光は、円盤の前にもある）。
     // 霧・雪・雨・雲は、円盤の手前にあるので、そのぶん弱める。水平線のそばでは、大気の屈折で縦につぶれる
-    float through = (1.0 - cover) * (1.0 - veilA) * (1.0 - clamp(flakes, 0.0, 1.0));
+    float through = (1.0 - cover) * (1.0 - veilA) * (1.0 - clamp(flakes, 0.0, 1.0)) * uReady;
     if (wet < 0.5) {
       vec2 sv = vec2(p.x, y) - uSunP;
       sv.y /= uSquash.x;
@@ -339,7 +339,7 @@ const fragmentShader = `
       float bite = uEclipse.z > 0.0 ? smoothstep(sr * uEclipse.z - uPixel * 0.7, sr * uEclipse.z + uPixel * 0.7, length(sv - uEclipse.xy * sr)) : 1.0;
       float sun = smoothstep(sr + uPixel, sr - uPixel, sd) * uSunOn * open * through * bite;
       // まぶしさ（目の中で、明るい光がにじむ）
-      float dazzle = exp(-sd / (sr * 6.0)) * 0.35 * uSunOn * step(0.0, uSunP.y) * (1.0 - cover) * (1.0 - veilA);
+      float dazzle = exp(-sd / (sr * 6.0)) * 0.35 * uSunOn * step(0.0, uSunP.y) * (1.0 - cover) * (1.0 - veilA) * uReady;
       // 隠れた所には、にじみも入れない（欠けた形が見えなくなるため）
       dazzle *= mix(bite, 1.0, smoothstep(sr * 0.95, sr * 1.15, sd));
       // 目は、とても明るい光を白っぽく感じる。だから、そこの空の色を、太陽の色を少し残した白へ近づける。
@@ -374,7 +374,7 @@ const fragmentShader = `
       col += face * albedo * disc * uMoonOn * through * vMoonShown * strength;
       // 月のまわりのにじみ（空気と目で散る光）。明るい月ほど、霧が濃いほど広く、昼の空では見えない
       float glow = exp(-dm / (mr * (4.0 + uFog * 6.0))) * 0.20 * uMoonIllum * uMoonIllum * uMoonLight * (1.0 - day);
-      col += uMoonCol * glow * uMoonOn * smoothstep(-0.0045, 0.0045, uMoonP.y) * (1.0 - cover * 0.6) * (1.0 - clamp(flakes, 0.0, 1.0));
+      col += uMoonCol * glow * uMoonOn * smoothstep(-0.0045, 0.0045, uMoonP.y) * (1.0 - cover * 0.6) * (1.0 - clamp(flakes, 0.0, 1.0)) * uReady;
     }
 
     gl_FragColor = vec4(col, uOpacity);
@@ -553,7 +553,7 @@ export function SurfaceView({
       u[name].value = THREE.MathUtils.lerp(u[name].value, target, Math.min(1, delta * speed))
     }
     u.uTime.value = state.clock.elapsedTime
-    // 入口の月に隠れているあいだと、まだ霧のなかのときは、見えないので一度に変える
+    // 入口の月に隠れているあいだなど（covered）と、まだ霧のなかのときは、見えないので一度に変える
     const speed = covered || u.uReady.value < 0.02 ? 1000 : 1.2
     ease('uWind', THREE.MathUtils.clamp(windSpeed / 18, 0, 1), speed)
     ease('uRain', THREE.MathUtils.clamp(Math.log1p(rainAmount) / Math.log1p(10), 0, 1), speed)
@@ -563,7 +563,8 @@ export function SurfaceView({
     ;(u.uSeaBody.value as THREE.Color).lerp(new THREE.Color(...sky.seaBody), Math.min(1, delta * (speed > 100 ? 1000 : 1.2)))
     ease('uDay', clamp01((sky.horizonLevel - 0.3) / 0.6), speed)
     ease('uColour', sky.colour, speed)
-    ease('uReady', seaReady ? 1 : 0, covered ? 1000 : 1.3)
+    // 海が替わるときは、替わる前に霧で閉じる（hooks/useOwnDive.ts の CHANGE_MS までに、ほとんど見えなくなる速さ）
+    ease('uReady', seaReady ? 1 : 0, covered ? 1000 : seaReady ? 1.3 : 2.6)
     u.uAspect.value = aspect
     u.uTanHalf.value = tanHalf
     u.uSkyHalf.value = (halfWidthDeg * Math.PI) / 180
