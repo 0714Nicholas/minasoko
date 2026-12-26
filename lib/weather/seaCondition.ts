@@ -23,14 +23,11 @@ export function weatherToSound(w: WeatherInput) {
 }
 
 export type SeaCondition = {
-  /** 「いまは荒れています」の「荒れています」。入口では前に「現地はいま」を、通知とロック画面では「いまは」を付けて使う */
+  /** 「いまは荒れています」の「荒れています」。景色が見えない通知とロック画面で、前に「いまは」を付けて使う */
   word: string
   /** 海面の音がはっきり聞こえる天気か（雨・雪・風）。風のない日や曇りでは静か */
   audible: boolean
 }
-
-/** 風も雨も雪もなく、雲が多いとき。入口では、月の行が雲のことを言っていれば重ねて言わない */
-export const OVERCAST_WORD = '曇っています'
 
 // 音のつまみと同じ値から、いまの海をひとことで言う
 export function seaCondition(w: WeatherInput): SeaCondition {
@@ -46,7 +43,7 @@ export function seaCondition(w: WeatherInput): SeaCondition {
   }
   if (strongWind) return { word: '荒れています', audible: true }
   if (windy) return { word: '風が吹いています', audible: true }
-  if (k.overcast >= 0.7) return { word: OVERCAST_WORD, audible: false }
+  if (k.overcast >= 0.7) return { word: '曇っています', audible: false }
   if (calm && k.overcast <= 0.2) return { word: '風がなく晴れています', audible: false }
   return { word: '穏やかです', audible: false }
 }
