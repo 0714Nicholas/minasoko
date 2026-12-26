@@ -79,28 +79,51 @@ export const REACH_GLSL = /* glsl */ `
     return textureLod(uLong, q / LONG_TILE, l - log2(LONG_TILE)).r + textureLod(uMiddle, q / MIDDLE_TILE, l - log2(MIDDLE_TILE)).r;
   }
 
-  // 目から出た光線が、海面に当たるまでの距離（m）。当たらなければ -1
+  // 光線を進める、一歩の幅（m）。遠いほど大きい。大きすぎると、奥の波の山を飛び越えて見落とし、コマごとに波の形が変わってしまう。
+  // 水平より上へ向かう光線は、奥の波まで届くように、早くから大きくする
+  float strideAt(float t, bool up) {
+    return 0.05 + mix(0.07, 0.13, up ? smoothstep(5.0, 15.0, t) : smoothstep(150.0, 600.0, t)) * t;
+  }
+
+  // 光線の上の点（目から t m）が、海面からどれだけ上にあるか（m）。一歩より細かい波は、ならして見る
+  float above(vec3 eye, vec3 d, float t, float stride) {
+    return eye.y + d.y * t - surface(toWind((eye + d * t).xz), 0.6 * stride);
+  }
+
+  // 目から出た光線が、海面に当たるまでの距離（m）。当たらなければ -1。
+  // 少しずつ進めて、海面より下に入った所を見つけ、そのあいだをせばめていく
   float reach(vec3 eye, vec3 d) {
-    float t = 0.0;
+    float b = 0.0;
     if (eye.y > uTop) {
       if (d.y >= 0.0) return -1.0;
-      t = (uTop - eye.y) / d.y;
+      b = (uTop - eye.y) / d.y;
     }
-    float before = 0.0, gapBefore = 1.0;
-    // 水平より上へ向かう光線は、目が海面に近いと、細い波の山を飛び越えやすい。
-    // 近くは細かく、遠くは大きく進めて、奥の波まで届かせる
-    bool up = d.y > 0.0;
+    // b：いま調べている点、a：ひとつ前の点（目からの距離）。gb と ga は、そこでの海面からの高さ
+    float a = 0.0, ga = 1.0, gb = 1.0;
+    bool up = d.y > 0.0, hit = false;
     for (int i = 0; i < 72; i++) {
-      if (t > FAR || (!up && i >= 32)) break;
-      vec3 p = eye + d * t;
-      if (up && p.y > uTop) return -1.0;
-      float gap = p.y - surface(toWind(p.xz), 0.04 * t);
-      if (gap < 0.0) return max(0.05, i == 0 ? t : mix(before, t, gapBefore / max(gapBefore - gap, 1e-4)));
-      before = t; gapBefore = gap;
-      t += max(gap / (uSteep + max(-d.y, 0.0)), up ? 0.06 + mix(0.07, 0.13, smoothstep(5.0, 15.0, t)) * t : 0.13 * t);
+      if (b > FAR || (!up && i >= 56)) break;
+      if (up && eye.y + d.y * b > uTop) return -1.0;
+      float stride = strideAt(b, up);
+      gb = above(eye, d, b, stride);
+      if (gb < 0.0) {
+        if (i == 0) return max(0.05, b);
+        hit = true;
+        break;
+      }
+      a = b; ga = gb;
+      b += max(gb / (uSteep + max(-d.y, 0.0)), stride);
+    }
+    if (hit) {
+      for (int k = 0; k < 3; k++) {
+        float m = mix(a, b, clamp(ga / max(ga - gb, 1e-4), 0.1, 0.9));
+        float g = above(eye, d, m, strideAt(m, up));
+        if (g < 0.0) { b = m; gb = g; } else { a = m; ga = g; }
+      }
+      return max(0.05, mix(a, b, ga / max(ga - gb, 1e-4)));
     }
     if (d.y >= 0.0) return -1.0;
     // 波の谷では、目が平らな海面より低くなる。そのときは、最後に調べた所を海面とする（空が抜けて見えない）
-    return eye.y > 0.0 ? min(-eye.y / d.y, 60000.0) : max(before, 0.05);
+    return eye.y > 0.0 ? min(-eye.y / d.y, 60000.0) : max(a, 0.05);
   }
 `
