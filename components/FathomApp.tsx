@@ -10,12 +10,12 @@ import { DEFAULT_MASTER_VOLUME, useDeepSeaAudio } from '@/hooks/useDeepSeaAudio'
 import { useWeather } from '@/hooks/useWeather'
 import { eclipseChange, eclipseWord as eclipseWordFor } from '@/lib/scene/eclipseWord'
 import { showerWord as showerWordFor } from '@/lib/scene/meteors'
-import { CLOUDY, moonHidden, moonWord as moonWordFor } from '@/lib/scene/moonWord'
+import { CLOUDY, MOON_BEHIND_CLOUDS, moonHidden, moonWord as moonWordFor } from '@/lib/scene/moonWord'
 import { moonChange, weatherChange } from '@/lib/scene/seaChange'
 import { seaPlace, seaPlaceParts } from '@/lib/scene/seaPlace'
 import { rememberShownSea } from '@/lib/scene/shownSea'
 import { diveLengthMs } from '@/lib/schedule/sinking'
-import { seaCondition, type WeatherInput } from '@/lib/weather/seaCondition'
+import { OVERCAST_WORD, seaCondition, type WeatherInput } from '@/lib/weather/seaCondition'
 import { sunPosition } from '@/lib/weather/sun'
 import { moonState } from '@/lib/weather/moon'
 import { lunarEclipse, solarEclipse } from '@/lib/weather/eclipse'
@@ -148,7 +148,9 @@ const hudStyles = `
   .sea-landing .landing-inner { gap: 0; }
   .sea-landing .descend-beacon { margin: 8px 0 2px; padding: 14px 44px; text-transform: none; }
   .sea-landing .descend-word { font-size: 20px; letter-spacing: 0.4em; margin-right: -0.4em; }
-  .sea-landing .landing-link { margin-top: 14px; font-size: 11px; text-transform: none; }
+  .sea-landing .landing-link { position: relative; margin-top: 14px; font-size: 11px; text-transform: none; }
+  /* 指で押しやすいように、見た目を変えずに、押せる範囲だけを 44px の高さに広げる（下の OpenWeather の文字にはかからない） */
+  .sea-landing .landing-link::before { content: ''; position: absolute; inset: -12px -14px -8px; }
   /* 「潜る」の上と下の 1 行ずつ：何のアプリか、どのくらいかかるか */
   .landing-note { margin: 0; text-align: center; font-size: 13px; line-height: 1.6; letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.82); text-shadow: 0 1px 3px rgba(2, 8, 16, 0.75), 0 0 22px rgba(2, 8, 16, 0.85); }
   .landing-note.is-small { font-size: 12px; color: rgba(255, 255, 255, 0.7); }
@@ -198,6 +200,7 @@ const hudStyles = `
     .landing-note, .landing-note.is-small { font-size: 11px; }
     .sea-landing .descend-beacon { margin: 2px 0 0; padding: 10px 36px; }
     .sea-landing .landing-link { margin-top: 4px; }
+    .sea-landing .landing-link::before { inset: -14px -14px -5px; }
     .data-credit { margin-top: 6px; }
   }
 
@@ -240,9 +243,9 @@ function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving, is
   sea: OwnDive['sea']
   /** その海を選んだ時刻。「データの出典」に、同じ海の緯度と経度を出すために渡す */
   chosenAt: number
-  /** 「現地はいま曇っています」、浮上したあとは「雨がやみました」など。新しい天気を受け取るまでは null */
+  /** 「現地はいま荒れています」、浮上したあとは「雨がやみました」など。新しい天気を受け取るまでと、雲のことを月の行で言うときは null */
   seaLine: string | null
-  /** 「月が昇ったばかりです」「月は雲に隠れています」、浮上したあとは「潜っている間に月が高くなりました」など。日食・月食・流星群のときは、そのこと。天気が届くまでは null */
+  /** 「月が昇ったばかりです」「現地はいま月が雲に隠れています」、浮上したあとは「潜っている間に月が高くなりました」など。日食・月食・流星群のときは、そのこと。天気が届くまでは null */
   moonLine: string | null
   /** 押した「潜る」を渡す（「浮上する」を同じ高さに出すため） */
   onDive: (button: HTMLElement) => void
@@ -356,8 +359,10 @@ export function FathomApp() {
     ? eclipseChange(divePoint, back.at, dive.surfacedAt, (data?.clouds ?? 0) < CLOUDY) ?? moonChange(divePoint, back.at, dive.surfacedAt, moonHiddenWord == null)
     : null
   const seaChanged = back?.weather && weatherNow && !loading ? weatherChange(back.weather, weatherNow) : null
-  const moonLine = moonChanged ? `潜っている間に${moonChanged}` : moonWord
-  const seaLine = seaChanged ? (moonChanged ? seaChanged : `潜っている間に${seaChanged}`) : seaWord ? `現地はいま${seaWord}` : null
+  // 月の行がもう雲のことを言っていて、天気も「曇っています」のときは、同じことを 2 行で言わずに 1 行にする
+  const cloudsSaid = !moonChanged && !seaChanged && seaWord === OVERCAST_WORD && moonWord != null && moonWord.includes('雲')
+  const moonLine = moonChanged ? `潜っている間に${moonChanged}` : cloudsSaid && moonWord === MOON_BEHIND_CLOUDS ? '現地はいま月が雲に隠れています' : moonWord
+  const seaLine = cloudsSaid ? null : seaChanged ? (moonChanged ? seaChanged : `潜っている間に${seaChanged}`) : seaWord ? `現地はいま${seaWord}` : null
 
   // 窓と光に使う、その海の空
   const sun = data ? sunPosition(skyNow, data.coord.lat, data.coord.lon) : null
