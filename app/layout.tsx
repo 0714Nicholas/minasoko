@@ -1,4 +1,5 @@
 import './globals.css'
+import './title-font.css'
 import type { Metadata, Viewport } from 'next'
 import Script from 'next/script'
 import React from 'react'
