@@ -8,6 +8,7 @@ import { DeepSeaCanvas } from '@/components/scene/DeepSeaCanvas'
 import { DEFAULT_MASTER_VOLUME, useDeepSeaAudio } from '@/hooks/useDeepSeaAudio'
 import { useWeather } from '@/hooks/useWeather'
 import { eclipseChange, eclipseWord as eclipseWordFor } from '@/lib/scene/eclipseWord'
+import { showerWord as showerWordFor } from '@/lib/scene/meteors'
 import { CLOUDY, moonHidden, moonWord as moonWordFor } from '@/lib/scene/moonWord'
 import { moonChange, weatherChange } from '@/lib/scene/seaChange'
 import { seaPlace, seaPlaceParts } from '@/lib/scene/seaPlace'
@@ -255,7 +256,7 @@ function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving }: 
   chosenAt: number
   /** 「現地はいま曇っています」、浮上したあとは「雨がやみました」など。新しい天気を受け取るまでは null */
   seaLine: string | null
-  /** 「月が昇ったばかりです」「月は雲に隠れています」、浮上したあとは「潜っている間に月が高くなりました」など。日食や月食のときは、そのこと。天気が届くまでは null */
+  /** 「月が昇ったばかりです」「月は雲に隠れています」、浮上したあとは「潜っている間に月が高くなりました」など。日食・月食・流星群のときは、そのこと。天気が届くまでは null */
   moonLine: string | null
   /** 押した「潜る」を渡す（「浮上する」を同じ高さに出すため） */
   onDive: (button: HTMLElement) => void
@@ -351,13 +352,13 @@ export function FathomApp() {
   const moonHere = moonState(skyNow, divePoint.lat, divePoint.lon)
   const sunUp = sunPosition(skyNow, divePoint.lat, divePoint.lon).altitude > 0
   const moonHiddenWord = moonHidden(moonHere.illumination, sunUp, data?.clouds ?? null)
-  // 日食や月食のときは、いつもの月の文の代わりに、そのことを言う
+  // 日食や月食のときと、流星群の夜は、いつもの月の文の代わりに、そのことを言う
   const eclipse = solarEclipse(skyNow, divePoint.lat, divePoint.lon)
   const lunar = lunarEclipse(skyNow, divePoint.lat, divePoint.lon)
-  const eclipseWord = eclipseWordFor(divePoint, skyNow, data?.clouds ?? null)
+  const specialWord = eclipseWordFor(divePoint, skyNow, data?.clouds ?? null) ?? showerWordFor(divePoint, skyNow, data?.clouds ?? null)
   const weatherPending = loading || (!data && !weatherError)
   const moonWord = weatherPending || sea.moonriseOffsetMin == null ? null
-    : eclipseWord ?? moonHiddenWord ?? moonWordFor((skyNow - dive.chosenAt) / 60_000 - sea.moonriseOffsetMin, moonHere.altitude)
+    : specialWord ?? moonHiddenWord ?? moonWordFor((skyNow - dive.chosenAt) / 60_000 - sea.moonriseOffsetMin, moonHere.altitude)
 
   // 潜ったときの時刻と天気。浮上したら、入口の 2 行で、そのあいだに海がどう変わったかを言う。
   // 変わっていなければ、いつもの文のまま。30 分たって海が選び直されたら、もう言わない

@@ -8,10 +8,12 @@ import type { DeepSeaCanvasProps } from './DeepSeaCanvas'
 import { RISE_LOOK_UP, LOOK_DOWN, underwaterPitch } from '@/lib/scene/gaze'
 import { advanceFalling, createFalling, FALLING_GLSL, rainFallSpeed, SNOW_FALL_SPEED } from '@/lib/scene/falling'
 import { createOceanField } from '@/lib/scene/oceanField'
+import { showersNow } from '@/lib/scene/meteors'
 import { heightHere, seaFromWind, WAVE_SETS } from '@/lib/scene/oceanWaves'
 import { starField } from '@/lib/scene/stars'
 import { CLOUD_GLSL, NOISE_GLSL, REACH_GLSL, WATERLINE } from '@/lib/scene/surfaceGlsl'
 import { refraction } from '@/lib/weather/places'
+import { Meteors } from './Meteors'
 import { Stars } from './Stars'
 
 // 入口の画面：いま潜っている回の海の、海面に立った眺め（docs/rules-draft.md「入口の画面」）。
@@ -20,7 +22,7 @@ import { Stars } from './Stars'
 // - 風 → 波の高さと間隔、白波（lib/scene/oceanWaves.ts）、雲 → 空、雨・雪 → 降るもの、視程 → 霧。取得した天気にないもの（雷など）は描かない
 // - 海そのものの色は、その海で人工衛星が測った、海から出てくる光の割合（Rrs）× 降りそそぐ光（lib/scene/sky.ts）
 // - 暗いと、人の目には色が見えない（色の見え方 uColour）
-// - 星は、その海からその時刻に見える本物の星と惑星（lib/scene/stars.ts、./Stars.tsx）
+// - 星は、その海からその時刻に見える本物の星と惑星（lib/scene/stars.ts、./Stars.tsx）。流星群の時期には流れ星も（lib/scene/meteors.ts、./Meteors.tsx）
 // - 日食と月食のときは、欠けた形と暗さを描き、形が分かるように、海と空ごと最大 2 倍に寄る
 // 潜ると、水面を抜けて水の中へ入り、そのあとは消える（水の中の景色は、正直な光の決まりで見える）
 // 見ている向き（lib/scene/gaze.ts）も、ここで毎フレーム決めて、水の中のものと分け合う。
@@ -447,6 +449,9 @@ export function SurfaceView({
     moonLight: Math.pow(moonIllumination, 3) * moonLight * (1 - (clouds / 100) * 0.9),
   }) : null, [skyMs, skyPlace?.lat, skyPlace?.lon, viewAzimuth, halfWidthDeg, sky, moonAltitude, moonAzimuth, moonIllumination, moonLight, clouds]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // いま流れ星が見えるはずの流星群
+  const showers = useMemo(() => skyPlace ? showersNow(skyPlace, skyMs, clouds) : [], [minute, skyPlace?.lat, skyPlace?.lon, clouds]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const material = useMemo(() => new THREE.ShaderMaterial({
     uniforms: {
       ...Object.fromEntries(
@@ -672,6 +677,7 @@ export function SurfaceView({
         <planeGeometry args={[2, 2]} />
       </mesh>
       <Stars field={stars} uniforms={material.uniforms} />
+      <Meteors showers={showers} place={skyPlace} viewAzimuth={viewAzimuth} uniforms={material.uniforms} />
     </group>
   )
 }

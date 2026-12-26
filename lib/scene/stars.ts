@@ -15,11 +15,12 @@ const J2000 = 2451545
 /** 空の上の点（その日の赤道を基準にした、長さ 1 の向き）と、明るさ（等級）と、色を決める温度（K） */
 type Body = { dir: Vec, magnitude: number, kelvin: number, planet: boolean }
 
-const direction = (ra: number, dec: number): Vec => [Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec)]
+/** 赤経と赤緯（ラジアン）を、向きにする */
+export const turnTo = (ra: number, dec: number): Vec => [Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec)]
 const daysOf = (ms: number) => ms / 86_400_000 + 2440587.5 - J2000
 
 /** 2000 年の向きを、その日の向きに直す（IAU 1976 の歳差） */
-function precess(days: number): (v: Vec) => Vec {
+export function precess(days: number): (v: Vec) => Vec {
   const t = days / 36525, arc = RAD / 3600
   const zeta = (2306.2181 * t + 0.30188 * t * t) * arc
   const z = (2306.2181 * t + 1.09468 * t * t) * arc
@@ -44,7 +45,7 @@ function catalogue(): Body[] {
     if (!bv) continue
     const hours = Number(ra.slice(0, 2)) + Number(ra.slice(2, 4)) / 60 + Number(ra.slice(4, 6)) / 3600
     const degrees = (dec[0] === '-' ? -1 : 1) * (Number(dec.slice(1, 3)) + Number(dec.slice(3, 5)) / 60)
-    list.push({ dir: direction(hours * 15 * RAD, degrees * RAD), magnitude: Number(v), kelvin: kelvinOf(Number(bv)), planet: false })
+    list.push({ dir: turnTo(hours * 15 * RAD, degrees * RAD), magnitude: Number(v), kelvin: kelvinOf(Number(bv)), planet: false })
   }
   return list
 }
@@ -124,6 +125,16 @@ function starsOf(ms: number): Body[] {
   return turned!.stars
 }
 
+/** その日の赤道を基準にした向きを、その場所に立って見た向き（東、北、上）にする */
+export function fromGround(ms: number, lat: number, lon: number): (v: Vec) => Vec {
+  const here = (places(ms).sidereal + lon) * RAD
+  const [sl, cl, sh, ch] = [Math.sin(lat * RAD), Math.cos(lat * RAD), Math.sin(here), Math.cos(here)]
+  return ([x, y, z]) => {
+    const toMeridian = x * ch + y * sh
+    return [y * ch - x * sh, z * cl - toMeridian * sl, toMeridian * cl + z * sl]
+  }
+}
+
 /** 高さ h（度、見える高さ）で、星の光が通る空気の厚さ。真上を 1 とする（Kasten & Young, 1989） */
 const airMass = (h: number) => 1 / (Math.sin(h * RAD) + 0.50572 * Math.pow(h + 6.07995, -1.6364))
 /** 空気の厚さ 1 で、何等級暗くなるか（空の色の計算と同じ、海の上の空気） */
@@ -149,6 +160,12 @@ const SPREAD = 0.62
 /** 色が分かるのは、これより明るい星だけ（等級）。目は、暗い光の色を感じない */
 const COLOUR_FROM = 2.8
 const COLOUR_FULL = 0.3
+
+/** やっと見える星より over 等級明るい光の、画面の強さ（0..1）と広がり（ポイント） */
+export function shine(over: number, share = 1): { peak: number, spread: number } {
+  const light = FAINTEST_LIGHT * Math.pow(10, STEP * over) * share, peak = Math.min(1, light)
+  return { peak, spread: SPREAD * Math.sqrt(light / peak) }
+}
 
 export type StarField = {
   count: number
@@ -178,9 +195,7 @@ export type StarInput = {
 /** その海の空に、いま見えている星と惑星 */
 export function starField(input: StarInput): StarField {
   const { viewAzimuth, halfWidthDeg } = input
-  const here = (places(input.ms).sidereal + input.lon) * RAD
-  const [sl, cl] = [Math.sin(input.lat * RAD), Math.cos(input.lat * RAD)]
-  const [sh, ch] = [Math.sin(here), Math.cos(here)]
+  const stand = fromGround(input.ms, input.lat, input.lon)
   const [sv, cv] = [Math.sin(viewAzimuth * RAD), Math.cos(viewAzimuth * RAD)]
   // 月のまぶしさ：目の中で散らばった月の光が、まわりの空を明るく見せる（Stiles と Holladay の式）。満月で約 0.27 ルクス
   const moonDir = lookAt(input.moonAltitude, input.moonAzimuth - viewAzimuth)
@@ -190,12 +205,7 @@ export function starField(input: StarInput): StarField {
   let index = 0
   for (const body of [...planets(input.ms), ...starsOf(input.ms)]) {
     index++
-    const [x, y, z] = body.dir
-    // 南へ、東へ、上への向き（子午線を基準にした位置から）
-    const toMeridian = x * ch + y * sh
-    const east = -x * sh + y * ch
-    const north = z * cl - toMeridian * sl
-    const up = toMeridian * cl + z * sl
+    const [east, north, up] = stand(body.dir)
     if (up < -0.02) continue
     const ahead = north * cv + east * sv
     if (ahead < 0.2) continue
@@ -217,15 +227,14 @@ export function starField(input: StarInput): StarField {
     const over = faintestStar(sky) - magnitude
     if (over < -0.4) continue
     const edge = Math.min(1, (over + 0.4) / 0.9)
-    const light = FAINTEST_LIGHT * Math.pow(10, STEP * over) * edge * edge * (3 - 2 * edge)
-    const peak = Math.min(1, light)
+    const { peak, spread } = shine(over, edge * edge * (3 - 2 * edge))
     const tint = spectrumColour(body.kelvin, air)
     const vivid = Math.max(0, Math.min(1, (COLOUR_FROM - magnitude) / (COLOUR_FROM - COLOUR_FULL)))
     dirs.push(...dir)
     for (let k = 0; k < 3; k++) colours.push(peak * (1 + (tint[k] - 1) * vivid))
     // またたき：空気の厚い低い所ほど強い。惑星は点ではなく小さな円なので、ほとんどまたたかない
     const flicker = (0.10 + 0.28 * Math.exp(-seen / 10)) * (body.planet ? 0.15 : 1)
-    shapes.push(SPREAD * Math.sqrt(light / peak), flicker, (index * 0.61803) % 1)
+    shapes.push(spread, flicker, (index * 0.61803) % 1)
   }
   return { count: shapes.length / 3, direction: new Float32Array(dirs), colour: new Float32Array(colours), shape: new Float32Array(shapes) }
 }
@@ -236,7 +245,7 @@ function lookAt(alt: number, az: number): Vec {
 }
 
 /** 空の明るさの表（列は左から右、行は地平線から天頂）を、高さと横の角度で読む */
-function luminanceAt(table: ArrayLike<number>, alt: number, side: number, halfWidth: number): number {
+export function luminanceAt(table: ArrayLike<number>, alt: number, side: number, halfWidth: number): number {
   const row = Math.sqrt(Math.max(0, alt) / 90) * (SKY_ROWS - 1)
   const column = Math.max(0, Math.min(1, (side / halfWidth) * 0.5 + 0.5)) * (SKY_COLUMNS - 1)
   const r = Math.min(SKY_ROWS - 2, Math.floor(row)), c = Math.min(SKY_COLUMNS - 2, Math.floor(column))
