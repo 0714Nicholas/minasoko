@@ -68,20 +68,6 @@ const hudStyles = `
     text-shadow: none;
   }
 
-  /* iPhone の時計や切り欠きに重ならないための余白（ふつうの画面では 0）。
-     時計を読みやすくするぼかしが、時計の少し下まで届くので、上はもう 24px 空ける */
-  .scene-root {
-    --safe-top: calc(env(safe-area-inset-top, 0px) + min(24px, env(safe-area-inset-top, 0px)));
-    --safe-left: env(safe-area-inset-left, 0px);
-    --safe-right: env(safe-area-inset-right, 0px);
-  }
-  .fathom-logo { 
-    position: fixed; top: calc(32px + var(--safe-top)); left: 0; width: 100%; text-align: center; 
-    pointer-events: none; z-index: 100; transition: opacity 2s linear; 
-    letter-spacing: 0.7em; text-indent: 0.7em; font-size: 13px; font-weight: 400;
-    color: rgba(255,255,255,0.78); font-family: 'Shippori Mincho', "Noto Serif JP", "Yu Mincho", serif;
-  }
-
   /* 潜っているあいだの「浮上する」。入口の「潜る」と同じ書体・大きさ・高さ。ふだんは見えない */
   .surface-control {
     position: absolute; left: 0; width: 100%;
@@ -183,7 +169,6 @@ const hudStyles = `
   .surface-panel-text { font-size: 15px; line-height: 2.6; text-wrap: balance; }
 
   @media (max-width: 768px) {
-    .fathom-logo { font-size: 14px; top: calc(16px + var(--safe-top)); }
     .landing-stage { padding-top: calc(48px + var(--safe-top)); }
     .hud-btn { padding: 4px; font-size: 9px; letter-spacing: 0.1em; }
   }
@@ -198,7 +183,6 @@ const hudStyles = `
 
   /* 高さが足りない画面では、余白と文字を詰めて収める */
   @media (max-height: 620px) {
-    .fathom-logo { top: calc(16px + var(--safe-top)); }
     .landing-stage {
       --landing-gap-xs: 8px;
       --landing-gap-s: 6px;
@@ -675,14 +659,17 @@ export function FathomApp() {
   const opening = useOpening(entranceDrawn, allPrepared && colourSettled)
   const handleDrawn = useCallback(() => setEntranceDrawn(true), [])
   const handlePrepared = useCallback(() => setAllPrepared(true), [])
-  // どちらの画面でもいちばん初めに置く（途中で作り直されて、月の動きがはじめに戻らないように）
+  // 月と題字は、どちらの画面でもいちばん初めに置く（途中で作り直されて、動きがはじめに戻らないように）
   const openingMoon = opening === 'gone' ? null : <Opening key="opening" leaving={opening === 'leaving'} />
+  // 題字は入口だけ。潜っているあいだの画面は、海だけにする
+  const title = <div key="title" className="fathom-logo" style={{ opacity: hasDescended ? 0 : 1 }}>M I N A S O K O</div>
 
-  if (isSeedLoading || !selfId) return <main className="scene-root" style={{ background: '#02050a' }}>{openingMoon}</main>
+  if (isSeedLoading || !selfId) return <main className="scene-root" style={{ background: '#02050a' }}>{openingMoon}{title}</main>
 
   return (
     <main className="scene-root" style={{ background: '#02050a' }}>
       {openingMoon}
+      {title}
       <style>{hudStyles}</style>
 
       <div style={{ position: 'absolute', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 0 }}>
@@ -736,11 +723,6 @@ export function FathomApp() {
       <div className="scene-vignette" style={{ opacity: edgeShade }} />
       {/* 暗い海底では、同じ形のまま黒で沈める（足もとが明るくなりすぎないように） */}
       <div className="scene-vignette is-black" style={{ opacity: hasDescended ? landing * landing * (1 - edgeShade) : 0 }} />
-
-      {/* 題字は入口だけ。潜っているあいだの画面は、海だけにする */}
-      <div className="fathom-logo" style={{ opacity: hasDescended ? 0 : 1 }}>
-        M I N A S O K O
-      </div>
 
       {beaconMounted ? (
         <EntranceStage

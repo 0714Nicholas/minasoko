@@ -96,6 +96,11 @@ textarea {
   background:
     radial-gradient(circle at 50% 10%, rgba(27, 73, 102, 0.18), transparent 28%),
     linear-gradient(180deg, #071018 0%, #071018 48%, #08131d 100%);
+  /* iPhone の時計や切り欠きに重ならないための余白（ふつうの画面では 0）。
+     時計を読みやすくするぼかしが、時計の少し下まで届くので、上はもう 24px 空ける */
+  --safe-top: calc(env(safe-area-inset-top, 0px) + min(24px, env(safe-area-inset-top, 0px)));
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
 }
 
 .scene-canvas {
@@ -136,6 +141,35 @@ textarea {
   background:
     radial-gradient(circle at 50% 50%, transparent 0%, rgba(0, 0, 0, 0.16) 44%, rgba(0, 0, 0, 0.82) 100%),
     linear-gradient(180deg, rgba(0, 0, 0, 0.14) 0%, rgba(0, 0, 0, 0.34) 100%);
+}
+
+
+/* ---------- 題字 --------------------------------------------------------- */
+
+/* 開いたときの月の画面と、入口とで、同じものを同じ所に出し続ける。月だけが消えて、題字の下に海が見えてくる。
+   最初に届く画面から出すので、書体も使う字だけを先に入れておく（app/title-font.css） */
+.fathom-logo {
+  position: fixed;
+  top: calc(32px + var(--safe-top));
+  left: 0;
+  z-index: 201;
+  width: 100%;
+  text-align: center;
+  pointer-events: none;
+  letter-spacing: 0.7em;
+  text-indent: 0.7em;
+  font-family: 'Minasoko Title', 'Shippori Mincho', "Noto Serif JP", "Yu Mincho", serif;
+  font-size: 13px;
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.78);
+  animation: opening-moon 0.6s ease-out;
+  transition: opacity 2s linear;
+}
+@media (max-width: 768px) {
+  .fathom-logo { font-size: 14px; top: calc(16px + var(--safe-top)); }
+}
+@media (max-height: 620px) {
+  .fathom-logo { top: calc(16px + var(--safe-top)); }
 }
 
 
