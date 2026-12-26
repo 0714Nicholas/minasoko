@@ -12,6 +12,7 @@ import type { OffscreenList } from '@/lib/scene/offscreen'
 import { showersNow } from '@/lib/scene/meteors'
 import { heightHere, seaFromWind, WAVE_SETS } from '@/lib/scene/oceanWaves'
 import { starField } from '@/lib/scene/stars'
+import { CLOUDY } from '@/lib/scene/moonWord'
 import { CLOUD_GLSL, NOISE_GLSL, REACH_GLSL, WATERLINE } from '@/lib/scene/surfaceGlsl'
 import { refraction } from '@/lib/weather/places'
 import { Meteors } from './Meteors'
@@ -61,9 +62,34 @@ const ENTERING_HALF = 0.32
 export const entering = (since: number) => THREE.MathUtils.smoothstep(since, -ENTERING_HALF, ENTERING_HALF)
 
 const vertexShader = `
+  uniform float uTime;
+  uniform float uWind;
+  uniform vec2 uWindDir;
+  uniform float uClouds;
+  uniform vec2 uSunP;
+  uniform vec2 uMoonP;
   varying vec2 vNdc;
+  varying float vSunPath;  // 太陽と月の光が、手前の雲を通って海に届く割合。画面のどこでも同じ値なので、ここで 1 度だけ計算する
+  varying float vMoonPath;
+  varying float vMoonShown; // 月の円盤が見えてよい割合
+  ${NOISE_GLSL}
+  ${CLOUD_GLSL}
+  // 空の点 at の手前の雲を通る光。1 点だけだと細かい模様で明るさが揺れるので、月の直径ほどずらした 4 点と平均する。
+  // 円盤は、目の見え方に直したあとの色を雲のぶんだけ弱めている。海の光は直す前の色なので、2.2 乗すると同じ弱まり方になる
+  float pathThrough(vec2 at) {
+    float cover = cloudCover(cloudPlace(at.x, max(at.y, 0.0005))) * 0.2;
+    for (int i = 0; i < 4; i++) {
+      float a = float(i) * 1.5707963;
+      cover += cloudCover(cloudPlace(at.x + cos(a) * 0.009, max(at.y + sin(a) * 0.009, 0.0005))) * 0.2;
+    }
+    return pow(max(1.0 - cover, 0.0), 2.2);
+  }
   void main() {
     vNdc = position.xy;
+    vSunPath = pathThrough(uSunP);
+    // 入口で「月が雲に隠れています」と言う雲の量（70%）になったら、雲の切れ間にも月を出さない
+    vMoonShown = 1.0 - smoothstep(${(CLOUDY / 100 - 0.08).toFixed(2)}, ${(CLOUDY / 100 + 0.01).toFixed(2)}, uClouds);
+    vMoonPath = pathThrough(uMoonP) * vMoonShown;
     gl_Position = vec4(position.xy, 0.9999, 1.0);
   }
 `
@@ -120,6 +146,9 @@ const fragmentShader = `
   uniform float uZoom;    // 画面を寄せる倍率（ふだんは 1）と、寄せる中心
   uniform vec2 uFocus;
   varying vec2 vNdc;
+  varying float vSunPath;
+  varying float vMoonPath;
+  varying float vMoonShown;
   ${WATERLINE}
   ${NOISE_GLSL}
   ${CLOUD_GLSL}
@@ -152,6 +181,15 @@ const fragmentShader = `
     vec3 h = normalize(light + view);
     vec2 need = -h.xz / max(h.y, 0.05) - slope;
     return exp(-dot(need, need) / (2.0 * spread)) / (6.2831853 * spread) * 0.02;
+  }
+
+  // 海面に伸びる光の道。through は、手前の雲を通ってまっすぐ届く割合。
+  // 残りは雲のなかで散って、淡く広くにじんで映る（にじみの強さと広さは作り手が決めた）
+  float lightPath(vec2 at, vec3 view, vec2 slope, float spread, float through) {
+    vec3 light = normalize(vec3(at, 1.0));
+    float path = glitter(light, view, slope, spread) * through;
+    if (through < 0.99) path += glitter(light, view, slope, spread + 0.04) * 0.3 * (1.0 - through);
+    return path;
   }
 
   // 海の色。d は見ている向き、t は海面までの距離（m）
@@ -196,11 +234,11 @@ const fragmentShader = `
     // 空の色も海の色も、目の見え方に直したあとの色なので、そのまま混ぜる
     vec3 col = lin(mix(body * (0.82 + 0.40 * crest), refl, clamp(fres, 0.0, 1.0)));
 
-    // 海面に伸びる太陽と月の光の道（雲があれば弱い）
-    // 空がほとんど雲なら、もとの光が見えないので映らない。水平線から顔を出すまで（中心が、半径のぶんだけ下にあるあいだ）も映らない
-    float clear = (1.0 - uClouds * 0.85) * (1.0 - smoothstep(0.85, 1.0, uClouds));
-    col += lin(uSunCol) * glitter(normalize(vec3(uSunP, 1.0)), view, slope, spread) * fres * uSunOn * smoothstep(-0.0047, 0.05, uSunP.y) * clear * 9.0 * uSunLight;
-    col += lin(uMoonCol) * glitter(normalize(vec3(uMoonP, 1.0)), view, slope, spread) * fres * uMoonOn * smoothstep(-0.0045, 0.05, uMoonP.y) * uMoonIllum * uMoonLight * clear * (1.0 - uDay) * 3.0;
+    // 海面に伸びる太陽と月の光の道。手前の雲が濃いほど弱く、ぼやける（円盤の見え方と合わせる）。
+    // 空がすっかり雲なら、にじみも映らない。水平線から顔を出すまで（中心が、半径のぶんだけ下にあるあいだ）も映らない
+    float clear = 1.0 - smoothstep(0.85, 1.0, uClouds);
+    col += lin(uSunCol) * lightPath(uSunP, view, slope, spread, vSunPath) * fres * uSunOn * smoothstep(-0.0047, 0.05, uSunP.y) * clear * 9.0 * uSunLight;
+    col += lin(uMoonCol) * lightPath(uMoonP, view, slope, spread, vMoonPath) * fres * uMoonOn * smoothstep(-0.0045, 0.05, uMoonP.y) * uMoonIllum * uMoonLight * clear * (1.0 - uDay) * 3.0;
 
     // 白波：高い波の山で砕け、泡はしばらく残って薄れる。風の向きに、すじになってのびる
     float foam = b.a * smoothstep(-1.3, 1.0, a.r / max(uCrestAt.x, 0.02));
@@ -333,7 +371,7 @@ const fragmentShader = `
         float t = clamp((off - uShadow.z) / (uShadow.w - uShadow.z), 0.0, 1.0);
         face = face * pow(t * t * (3.0 - 2.0 * t), 0.4545) + ${COPPER} * uCopper * mix(0.5, 1.0, smoothstep(0.1, 1.0, off / uShadow.z)) * (1.0 - t);
       }
-      col += face * albedo * disc * uMoonOn * through * strength;
+      col += face * albedo * disc * uMoonOn * through * vMoonShown * strength;
       // 月のまわりのにじみ（空気と目で散る光）。明るい月ほど、霧が濃いほど広く、昼の空では見えない
       float glow = exp(-dm / (mr * (4.0 + uFog * 6.0))) * 0.20 * uMoonIllum * uMoonIllum * uMoonLight * (1.0 - day);
       col += uMoonCol * glow * uMoonOn * smoothstep(-0.0045, 0.0045, uMoonP.y) * (1.0 - cover * 0.6) * (1.0 - clamp(flakes, 0.0, 1.0));
