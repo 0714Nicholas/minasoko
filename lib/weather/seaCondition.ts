@@ -29,6 +29,9 @@ export type SeaCondition = {
   audible: boolean
 }
 
+/** 風も雨も雪もなく、雲が多いとき。入口では、月の行が雲のことを言っていれば重ねて言わない */
+export const OVERCAST_WORD = '曇っています'
+
 // 音のつまみと同じ値から、いまの海をひとことで言う
 export function seaCondition(w: WeatherInput): SeaCondition {
   const k = weatherToSound(w)
@@ -43,7 +46,7 @@ export function seaCondition(w: WeatherInput): SeaCondition {
   }
   if (strongWind) return { word: '荒れています', audible: true }
   if (windy) return { word: '風が吹いています', audible: true }
-  if (k.overcast >= 0.7) return { word: '曇っています', audible: false }
+  if (k.overcast >= 0.7) return { word: OVERCAST_WORD, audible: false }
   if (calm && k.overcast <= 0.2) return { word: '風がなく晴れています', audible: false }
   return { word: '穏やかです', audible: false }
 }
