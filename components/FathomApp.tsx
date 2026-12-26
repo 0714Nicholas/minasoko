@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DIVE_MOMENT_SECONDS, EMERGE_SECONDS, ENTRY_AT } from '@/components/scene/SurfaceView'
-import { RISE_SOUND_LEAD } from '@/lib/audio/passageSound'
+import { RISE_SOUND_LEAD, SURFACE_SECONDS } from '@/lib/audio/passageSound'
 import { Opening } from '@/components/Opening'
 import { SLEEP_MINUTES, SurfaceControl } from '@/components/SurfaceControl'
 import { DeepSeaCanvas } from '@/components/scene/DeepSeaCanvas'
@@ -484,7 +484,7 @@ export function FathomApp() {
   }, [audio.running, sleep])
 
   // 浮上する。数秒かけて明るくなり、潜ったのと同じ海の水面に出る。
-  // 水面を抜けると、その海の音がゆっくり引き、入口のことばが戻る
+  // 水面を抜けると、入口のことばが戻る。その海の波と風の音は、1 分ほどかけて消えていく
   const [surfacePulse, setSurfacePulse] = useState(0)
   const [riseSeconds, setRiseSeconds] = useState(6)
   const riseTimersRef = useRef<number[]>([])
@@ -503,10 +503,12 @@ export function FathomApp() {
     clearRiseTimers()
     const later = (at: number, run: () => void) => riseTimersRef.current.push(window.setTimeout(run, at))
     const outAt = performance.now() + ms
-    if (audio.running) later(ms - RISE_SOUND_LEAD * 1000, () => audio.triggerRise(outAt))
-    // 水面を抜けたあとは、波の音をしばらく聞かせてから引かせる
-    later(ms + 2500, () => setVolume(0, 1.6))
-    later(ms + 9500, () => void audio.suspend())
+    let waves = false
+    if (audio.running) later(ms - RISE_SOUND_LEAD * 1000, () => { waves = audio.triggerRise(outAt) })
+    // 波の録音を使えないときは、すぐに音を引かせる
+    later(ms + 2500, () => { if (!waves) setVolume(0, 1.6) })
+    later(ms + 9500, () => { if (!waves) void audio.suspend() })
+    later(ms + (SURFACE_SECONDS + 1.5) * 1000, () => void audio.suspend())
   }
   // 水面を抜けたら、入口の画面を戻す（ことばは、目の高さが戻ってから）
   const { surfacedAt } = dive
@@ -529,8 +531,26 @@ export function FathomApp() {
     return () => window.clearTimeout(id)
   }, [resetDescent, surfacedAt])
 
+  // 水面に出たあとの波の音は、入口の画面を見ているあいだだけ鳴らす。画面を消したり、ほかへ移ったりしたら止めて、戻っても鳴らさない
+  const wavesLinger = surfacedAt != null && audio.running
+  useEffect(() => {
+    if (!wavesLinger) return
+    let id: number | undefined
+    const hush = () => {
+      if (document.visibilityState !== 'hidden' || id != null) return
+      setVolume(0, 0.12)
+      id = window.setTimeout(() => void suspendAudio(), 600)
+    }
+    hush()
+    document.addEventListener('visibilitychange', hush)
+    return () => {
+      window.clearTimeout(id)
+      document.removeEventListener('visibilitychange', hush)
+    }
+  }, [setVolume, suspendAudio, wavesLinger])
+
   // 潜っているあいだは、画面が勝手に消えないようにする。寝るときは、スマホの設定どおりに消えてよい
-  const keepScreenOn = audio.running && sleep == null
+  const keepScreenOn = audio.running && hasDescended && sleep == null
   useEffect(() => {
     const nav = navigator as any
     let wakeLock: any = null
@@ -575,7 +595,7 @@ export function FathomApp() {
   // 海を切り替えた直後は、新しい天気が届くまで海の名前だけにする（前の海の天気を出さない）。数字は出さない
   const nowPlayingPlace = currentPortLabel ? seaPlace(sea.port, sea.point) : SITE_NAME
   const nowPlayingTitle = seaWord ? `${nowPlayingPlace}（いまは${seaWord}）` : nowPlayingPlace
-  const nowPlayingAlbum = onSeabed ? '海底' : '潜航'
+  const nowPlayingAlbum = !hasDescended ? '水面' : onSeabed ? '海底' : '潜航'
   useEffect(() => {
     if (audio.running) setNowPlaying({ title: nowPlayingTitle, album: nowPlayingAlbum })
   }, [audio.running, nowPlayingTitle, nowPlayingAlbum])
