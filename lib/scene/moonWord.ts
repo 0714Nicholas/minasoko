@@ -9,7 +9,7 @@ const RECENT_MIN = 90
 const THIN = 0.05
 const THIN_BY_DAY = 0.12
 /** 雲がこれより多ければ、隠れていると言う（%）。「曇っています」と同じ境目（lib/weather/seaCondition.ts） */
-const CLOUDY = 70
+export const CLOUDY = 70
 /** 月がこれより高ければ、入口の画面の上へ出ている（度。画面の上の端は約 26°） */
 const ABOVE_VIEW = 25
 
