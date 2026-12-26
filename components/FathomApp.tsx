@@ -238,6 +238,10 @@ function DataCredit() {
   )
 }
 
+// 入口で待つあいだに海が替わるとき、消しておくもの。
+// slow：ことばと景色。now：同じだが、ゆっくりではなくすぐに消す。words：ことばだけ（同じ場所がまた当たったとき）
+type Away = 'slow' | 'now' | 'words' | null
+
 // 入口。画面いっぱいに、いま月が選んでいる海の海面を見せる。
 // 見れば分かることは言葉にしない。書くのは、どの海か、その海の月、海底に着くまでの長さと「潜る」だけ（docs/rules-draft.md）
 function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving, isCovered, away }: {
@@ -253,8 +257,7 @@ function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving, is
   isLeaving: boolean
   /** 入口の月に隠れているあいだ。見えないボタンを押せないようにする */
   isCovered: boolean
-  /** 海が替わるあいだ、ことばを消しておく。now：ゆっくりではなく、すぐに消す */
-  away: OwnDive['changing']
+  away: Away
 }) {
   // その海の深さで決まる、海底に着くまでの長さ（いちばん浅い海で 1 分弱、深い海で 36 分ほど）
   const minutesToSeabed = Math.max(1, Math.round(diveLengthMs(sea.seabedDepth) / 60_000))
@@ -350,15 +353,6 @@ export function FathomApp() {
   const lunar = lunarEclipse(skyNow, divePoint.lat, divePoint.lon)
   const specialWord = eclipseWordFor(divePoint, skyNow, data?.clouds ?? null) ?? showerWordFor(divePoint, skyNow, data?.clouds ?? null)
   const weatherPending = loading || (!data && !weatherError)
-  // 入口で待つあいだに海が替わるときは、ことばを消し、景色を霧に入れてから替えて、新しい海の天気が届いたら出す
-  const [away, setAway] = useState(dive.changing)
-  useEffect(() => {
-    if (dive.changing) { setAway(dive.changing); return }
-    if (!away) return
-    const id = window.setTimeout(() => setAway(null), weatherPending ? WORDS_WAIT_MS : 0)
-    return () => window.clearTimeout(id)
-  }, [away, dive.changing, weatherPending])
-  const entranceAway = dive.changing ?? away
   const moonWord = weatherPending || sea.moonriseOffsetMin == null ? null
     : specialWord ?? moonHiddenWord ?? moonWordFor((skyNow - dive.chosenAt) / 60_000 - sea.moonriseOffsetMin, moonHere.altitude)
 
@@ -372,6 +366,18 @@ export function FathomApp() {
   const seaChanged = back?.weather && weatherNow && !loading ? weatherChange(back.weather, weatherNow) : null
   const moonLine = moonChanged ? `潜っている間に${moonChanged}` : moonWord
   const seaLine = seaChanged ? (moonChanged ? seaChanged : `潜っている間に${seaChanged}`) : null
+
+  // 入口で待つあいだに海が替わるときは、ことばを消し、景色を霧に入れてから替えて、新しい海の天気が届いたら出す。
+  // 同じ場所がまた当たったときは、景色はそのまま続ける。ことばも、「潜っている間に〜」をやめるときだけ消す
+  const leaving: Away = dive.changing !== 'same' ? dive.changing : moonChanged || seaChanged ? 'words' : null
+  const [away, setAway] = useState<Away>(leaving)
+  useEffect(() => {
+    if (leaving) { setAway(leaving); return }
+    if (!away) return
+    const id = window.setTimeout(() => setAway(null), weatherPending ? WORDS_WAIT_MS : 0)
+    return () => window.clearTimeout(id)
+  }, [away, leaving, weatherPending])
+  const entranceAway = leaving ?? away
 
   // 窓と光に使う、その海の空
   const sun = data ? sunPosition(skyNow, data.coord.lat, data.coord.lon) : null
@@ -721,7 +727,7 @@ export function FathomApp() {
           snowAmount={snowAmount}
           fog={fog}
           sunAltitude={sunAltitude}
-          seaReady={Boolean(seaNow) && !loading && !entranceAway}
+          seaReady={Boolean(seaNow) && !loading && (!entranceAway || entranceAway === 'words')}
           covered={opening === 'covered' || entranceAway === 'now'}
           complete={!weatherPending}
           onDrawn={handleDrawn}

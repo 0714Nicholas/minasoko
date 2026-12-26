@@ -22,9 +22,10 @@ export type OwnDive = {
   chosenAt: number
   /**
    * もうすぐ海が替わる（水面で待つあいだに 30 分たった）。slow：入口が消えるのを待ってから替わる。
-   * now：画面を長く消していたあとなので、前の海を見せずに、すぐ替わる
+   * now：画面を長く消していたあとなので、前の海を見せずに、すぐ替わる。
+   * same：選び直しても同じ場所だった。景色はそのまま続くので、隠さない
    */
-  changing: 'slow' | 'now' | null
+  changing: 'slow' | 'now' | 'same' | null
   /** 天気を取る時刻の区切り。変わったら取り直す */
   weatherAt: number
   /** 「潜る」を押した時刻。まだ水面にいるあいだは null */
@@ -79,25 +80,28 @@ export function useOwnDive(): OwnDive {
     return () => window.clearInterval(id)
   }, [rising])
 
-  // 水面で待つあいだに月が動いたら、海を選び直す
-  const since = surfacedAt ?? chosenAt
-  const late = startedAt == null ? now - since - RECHOOSE_MS : -1
-  const changing = late < 0 ? null : late < SLEPT_MS ? 'slow' : 'now'
-  useEffect(() => {
-    if (!changing) return
-    const id = window.setTimeout(() => {
-      const t = Date.now()
-      setNow(t)
-      setChosenAt(t)
-      setSurfacedAt(null)
-    }, changing === 'now' ? 0 : CHANGE_MS)
-    return () => window.clearTimeout(id)
-  }, [changing])
-
   const sea = useMemo(() => {
     const s = seaForDive(chosenAt)
     return { ...s, diveMs: diveLengthMs(s.seabedDepth) }
   }, [chosenAt])
+
+  // 水面で待つあいだに月が動いたら、海を選び直す
+  const since = surfacedAt ?? chosenAt
+  const late = startedAt == null ? now - since - RECHOOSE_MS : -1
+  const due = late < 0 ? null : late < SLEPT_MS ? 'slow' : 'now'
+  // 次の海は、気づいた時刻で決めておく（入口が消えるのを待つあいだに、くじの 30 分をまたいでも変わらないように）
+  const next = useMemo(() => (due ? { at: now, sea: seaForDive(now) } : null), [due]) // eslint-disable-line react-hooks/exhaustive-deps
+  const samePlace = next != null && next.sea.port === sea.port && next.sea.pointIndex === sea.pointIndex
+  const changing = due === 'slow' && samePlace ? 'same' : due
+  useEffect(() => {
+    if (!next) return
+    const id = window.setTimeout(() => {
+      setNow(Date.now())
+      setChosenAt(next.at)
+      setSurfacedAt(null)
+    }, due === 'now' ? 0 : CHANGE_MS)
+    return () => window.clearTimeout(id)
+  }, [due, next])
 
   const start = useCallback(() => {
     const t = Date.now()
