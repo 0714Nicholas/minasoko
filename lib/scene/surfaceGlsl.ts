@@ -1,6 +1,6 @@
 import { WAVE_SETS } from './oceanWaves'
 
-// 海面の眺め（components/scene/SurfaceView.tsx）と、星（components/scene/Stars.tsx）と、泡（WaterPassage.tsx）が同じ式を使うための部品。
+// 海面の眺め（components/scene/SurfaceView.tsx）と、星（Stars.tsx）、流れ星（Meteors.tsx）、泡（WaterPassage.tsx）が同じ式を使うための部品。
 // 使う側で、同じ名前の uniform を宣言しておく
 
 /** 入るとき、水の線は画面の下から上へ、波打ちながら通り過ぎる。海の眺めと泡（WaterPassage）が、同じ線を使う */
@@ -39,6 +39,27 @@ export const CLOUD_GLSL = /* glsl */ `
   // 雲がおおう割合
   float cloudCover(vec2 cp) {
     return smoothstep(0.78 - uClouds * 0.62, 1.02 - uClouds * 0.50, fbm(cp * 1.5) + 0.12);
+  }
+`
+
+/**
+ * 空の上のもの（星と流れ星）を、海面の眺めと同じ見え方で置く。CLOUD_GLSL のあとに置く。
+ * uAspect・uTanHalf・uLook・uZoom・uFocus・uClouds・uFog・uSnow・uRain を使う
+ */
+export const SKY_POINT_GLSL = /* glsl */ `
+  // 向き d（右、上、前）が、画面のどこに見えるか（z は前にある度合い。0 以下なら見えない）。海面の眺めの、画面の点から向きを出す計算の逆
+  vec3 onScreen(vec3 d) {
+    float cl = cos(uLook), sl = sin(uLook);
+    float ahead = d.z * cl + d.y * sl;
+    vec2 c = vec2(d.x, d.y * cl - d.z * sl) / max(ahead, 1e-4);
+    return vec3(uFocus + (vec2(c.x / uAspect, c.y) / uTanHalf - uFocus) * uZoom, ahead);
+  }
+  // 空の点 p（水平な向きを基準にした位置）の光が、雲と霧を通って届く割合
+  float clearness(vec2 p) {
+    float veil = clamp(uFog + uSnow * 0.35 + uRain * 0.22, 0.0, 1.0);
+    float through = 1.0 - cloudCover(cloudPlace(p.x, p.y));
+    through *= through * (1.0 - smoothstep(0.75, 1.0, uClouds));
+    return through * (1.0 - veil * exp(-p.y * mix(12.0, 4.0, uFog)) * 0.92);
   }
 `
 

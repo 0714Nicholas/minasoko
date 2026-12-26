@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { StarField } from '@/lib/scene/stars'
-import { CLOUD_GLSL, NOISE_GLSL, REACH_GLSL, WATERLINE } from '@/lib/scene/surfaceGlsl'
+import { CLOUD_GLSL, NOISE_GLSL, REACH_GLSL, SKY_POINT_GLSL, WATERLINE } from '@/lib/scene/surfaceGlsl'
 
 // 入口の夜空の星（どの星をどの明るさで見せるかは lib/scene/stars.ts）。
 // 海面の眺め（SurfaceView）の上に、星だけを点で足す。雲・霧・波・月の円盤・水の線に隠れるかどうかは、
@@ -21,6 +21,7 @@ const vertexShader = /* glsl */ `
   varying vec2 vShape;
   ${NOISE_GLSL}
   ${CLOUD_GLSL}
+  ${SKY_POINT_GLSL}
   ${REACH_GLSL}
   ${WATERLINE}
 
@@ -29,13 +30,9 @@ const vertexShader = /* glsl */ `
     gl_PointSize = 1.0;
     vColour = vec3(0.0);
     vShape = vec2(1.0);
-    // 向きを、画面の上の位置にする（海面の眺めの、画面の点から向きを出す計算の逆）
-    vec3 d = position;
-    float cl = cos(uLook), sl = sin(uLook);
-    float ahead = d.z * cl + d.y * sl;
-    if (ahead < 0.05 || uOpacity * uReady < 0.004) return;
-    vec2 c = vec2(d.x, d.y * cl - d.z * sl) / ahead;
-    vec2 ndc = uFocus + (vec2(c.x / uAspect, c.y) / uTanHalf - uFocus) * uZoom;
+    vec3 d = position, at = onScreen(d);
+    vec2 ndc = at.xy;
+    if (at.z < 0.05 || uOpacity * uReady < 0.004) return;
     if (abs(ndc.x) > 1.02 || abs(ndc.y) > 1.02) return;
     vec2 p = d.xy / max(d.z, 0.02);
     // 月の円盤のうしろの星は見えない（欠けて暗い側でも）
@@ -45,11 +42,7 @@ const vertexShader = /* glsl */ `
     // 波にさえぎられる星（低い星だけ調べる。目の高さより高く見える波は、15°より上には来ない）
     if (d.y < 0.26 && reach(vec3(0.0, uEye, 0.0), d) >= 0.0) return;
 
-    float veil = clamp(uFog + uSnow * 0.35 + uRain * 0.22, 0.0, 1.0);
-    float through = 1.0 - cloudCover(cloudPlace(p.x, p.y));
-    through *= through * (1.0 - smoothstep(0.75, 1.0, uClouds));
-    through *= 1.0 - veil * exp(-p.y * mix(12.0, 4.0, uFog)) * 0.92;
-    through *= 1.0 - belowWaterline(ndc, uUnder, uTime);
+    float through = clearness(p) * (1.0 - belowWaterline(ndc, uUnder, uTime));
     float t = uTime * (1.6 + 1.8 * aShape.z) + aShape.z * 40.0;
     float flicker = 1.0 + uFlicker * aShape.y * (sin(t) * 0.6 + sin(t * 2.3 + 1.0) * 0.4);
     vColour = aColour * through * flicker * uOpacity * uReady;
