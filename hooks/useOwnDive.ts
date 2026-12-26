@@ -6,7 +6,7 @@ import { riseLengthMs, risingDepth, risingLookSpeed } from '@/lib/schedule/risin
 import { diveLengthMs, landingProgress, sinkingDepth, sinkingSpeed } from '@/lib/schedule/sinking'
 
 // 水面で待つあいだに月が動いたら、海を選び直す間隔。
-// 「月が地平線のそば」は月の出の前後 30 分（docs/rules-draft.md「場所」）なので、同じ 30 分にする
+// 30 分で月は 5〜7° ほど昇る。それより長く待つと、月が入口の文字まで昇ってしまう（docs/rules-draft.md「場所」）
 const RECHOOSE_MS = 30 * 60 * 1000
 // 天気を取り直す間隔。海底には好きなだけ居られるので、「いま雨」を古いままにしない
 const WEATHER_MS = 30 * 60 * 1000

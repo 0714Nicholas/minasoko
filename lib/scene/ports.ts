@@ -16,7 +16,7 @@ export type FathomPort = {
     // 暖かい海が少なかったので、似た北極圏の海（トロムソ・イカルイト）と入れ替えた
     { name: 'Galapagos', query: 'Puerto Ayora, EC', label: '赤道の太平洋 / ガラパゴス諸島', lat: -0.75, lon: -90.31 },
     { name: 'Rodrigues', query: 'Port Mathurin, MU', label: 'インド洋の孤島 / ロドリゲス島', lat: -19.68, lon: 63.42 },
-    // インド洋の東（東経 64〜123 度）に、月の出の海がない時間が残っていたので足した
+    // インド洋の東（東経 64〜123 度）に、月が昇ったばかりの海がない時間が残っていたので足した
     { name: 'Cocos Islands', query: 'West Island, CC', label: 'インド洋の環礁 / ココス諸島', lat: -12.19, lon: 96.83 },
     
     // 絶海の孤島

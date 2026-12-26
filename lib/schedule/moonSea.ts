@@ -1,9 +1,9 @@
 import { PORTS, type FathomPort } from '@/lib/scene/ports'
 import { OFFSHORE } from '@/lib/scene/offshoreData'
-import { moonEquatorial, RISE_ALTITUDE } from '@/lib/weather/moon'
+import { moonEquatorial, RISE_ALTITUDE, seenFromSurface } from '@/lib/weather/moon'
 
 // 潜る海の決まり（docs/rules-draft.md「海の決め方」）：
-// 開いた時刻に、月の出がいちばん近い点を、24 の海の沖の公海の候補点から選ぶ。
+// 24 の海の沖の公海の候補点のうち、開いた時刻に月が水平線から 2° 以上昇っていて、いちばん最近昇った点を選ぶ。
 // 時刻だけで決まる。使う人は選べない。サーバーは要らない。
 
 export type DiveSea = {
@@ -14,14 +14,17 @@ export type DiveSea = {
   seabedDepth: number
   /** その点が、その海の候補点の何番目か（海の色のデータ public/seacolour/<slug>.bin の何番目か） */
   pointIndex: number
-  /** その点の月の出が、潜り始める時刻の何分前（-）・何分後（+）か。前後 3 時間に月の出がなければ null */
+  /** その点の月の出が、潜り始める時刻の何分前か（マイナスの数）。さかのぼる 6 時間に月の出がなければ null */
   moonriseOffsetMin: number | null
 }
 
 const RAD = Math.PI / 180
-const SPAN_MIN = 180 // 前後 3 時間の中から月の出を探す
+// 月がこれより低い海は選ばない（海面から見た高さ、度。月 4 つ分ほど）。
+// 昇ってすぐの月は水平線にかかっていて、入口の言葉と画面の月が合わないため（作り手が決めた）
+const MIN_ALTITUDE = 2
+const SPAN_MIN = 360 // 6 時間前までさかのぼって月の出を探す（いちばん長くても 4 時間ほど前に見つかる）
 const STEP_MIN = 5 // 5 分ごとに月の高さを見て、そのあいだは直線でつなぐ
-const SAMPLES = (2 * SPAN_MIN) / STEP_MIN + 1
+const SAMPLES = SPAN_MIN / STEP_MIN + 1
 
 type Candidate = { port: FathomPort; index: number; lat: number; lon: number; depth: number; sinLat: number; cosLat: number }
 
@@ -54,36 +57,43 @@ function nearestCandidate(port: FathomPort): Candidate {
 }
 
 function choose(startMs: number): DiveSea {
-  // 月の位置（赤経・赤緯と、経度 0 の恒星時）は場所によらないので、先に時刻ごとに求めておく
+  // 月の位置（赤経・赤緯と、経度 0 の恒星時）は場所によらないので、先に時刻ごとに求めておく。k = 0 が 6 時間前、最後がいま
   const sinDec = new Float64Array(SAMPLES), cosDec = new Float64Array(SAMPLES), hourAt0 = new Float64Array(SAMPLES)
+  const now = SAMPLES - 1
+  let distKm = 0
   for (let k = 0; k < SAMPLES; k++) {
-    const m = moonEquatorial(startMs + (k * STEP_MIN - SPAN_MIN) * 60_000)
+    const m = moonEquatorial(startMs - (now - k) * STEP_MIN * 60_000)
     sinDec[k] = Math.sin(m.dec)
     cosDec[k] = Math.cos(m.dec)
     hourAt0[k] = m.sidereal - m.ra
+    distKm = m.dist
   }
   const sinRise = Math.sin(RISE_ALTITUDE * RAD)
 
   let best: Candidate | null = null
-  let bestOffset = Infinity
+  let bestAgo = Infinity
   let fallback: Candidate | null = null
-  let fallbackAlt = Infinity
+  let fallbackGap = Infinity
   for (const c of allCandidates()) {
     const lonRad = c.lon * RAD
-    // 月の高さの sin から、月の出の高さの sin を引いたもの。マイナスからプラスに変わる所が月の出
-    let prev = c.sinLat * sinDec[0] + c.cosLat * cosDec[0] * Math.cos(hourAt0[0] + lonRad) - sinRise
-    for (let k = 1; k < SAMPLES; k++) {
-      const cur = c.sinLat * sinDec[k] + c.cosLat * cosDec[k] * Math.cos(hourAt0[k] + lonRad) - sinRise
-      if (prev < 0 && cur >= 0) {
-        const offset = (k - 1 + -prev / (cur - prev)) * STEP_MIN - SPAN_MIN
-        if (Math.abs(offset) < Math.abs(bestOffset)) { bestOffset = offset; best = c }
+    const sinAlt = (k: number) => c.sinLat * sinDec[k] + c.cosLat * cosDec[k] * Math.cos(hourAt0[k] + lonRad)
+    let cur = sinAlt(now)
+    if (cur <= sinAlt(now - 1)) continue // もう沈んでいく途中
+    const altitude = seenFromSurface(Math.asin(cur), distKm) / RAD
+    // どの海の月も低すぎるときのため（起きないはずだが）、いちばん 2° に近い点も覚えておく
+    const gap = Math.abs(altitude - MIN_ALTITUDE)
+    if (gap < fallbackGap) { fallbackGap = gap; fallback = c }
+    if (altitude < MIN_ALTITUDE) continue
+    // いまからさかのぼって、月の出（下から上へ変わる所）を探す。もっと最近昇った点がもうあれば、そこでやめる
+    for (let k = now; k > 0 && (now - k) * STEP_MIN < bestAgo; k--) {
+      const prev = sinAlt(k - 1)
+      if (prev < sinRise && cur >= sinRise) {
+        const ago = (now - k + (cur - sinRise) / (cur - prev)) * STEP_MIN
+        if (ago < bestAgo) { bestAgo = ago; best = c }
+        break
       }
-      prev = cur
+      cur = prev
     }
-    // 前後 3 時間にどこも月が出ないときのため（起きないはずだが）、その時刻に地平線にいちばん近い点も覚えておく
-    const k0 = SPAN_MIN / STEP_MIN
-    const alt = Math.abs(c.sinLat * sinDec[k0] + c.cosLat * cosDec[k0] * Math.cos(hourAt0[k0] + lonRad) - sinRise)
-    if (alt < fallbackAlt) { fallbackAlt = alt; fallback = c }
   }
   const chosen = best ?? fallback ?? nearestCandidate(PORTS[0])
   return {
@@ -91,7 +101,7 @@ function choose(startMs: number): DiveSea {
     point: { lat: chosen.lat, lon: chosen.lon },
     seabedDepth: chosen.depth,
     pointIndex: chosen.index,
-    moonriseOffsetMin: best ? Math.round(bestOffset) : null,
+    moonriseOffsetMin: best ? -Math.round(bestAgo) : null,
   }
 }
 
