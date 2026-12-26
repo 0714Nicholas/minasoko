@@ -9,6 +9,10 @@ import { RISE_LOOK_UP, LOOK_DOWN, underwaterPitch } from '@/lib/scene/gaze'
 import { advanceFalling, createFalling, FALLING_GLSL, rainFallSpeed, SNOW_FALL_SPEED } from '@/lib/scene/falling'
 import { createOceanField } from '@/lib/scene/oceanField'
 import { heightHere, seaFromWind, WAVE_SETS } from '@/lib/scene/oceanWaves'
+import { starField } from '@/lib/scene/stars'
+import { CLOUD_GLSL, NOISE_GLSL, REACH_GLSL, WATERLINE } from '@/lib/scene/surfaceGlsl'
+import { refraction } from '@/lib/weather/places'
+import { Stars } from './Stars'
 
 // 入口の画面：いま潜っている回の海の、海面に立った眺め（docs/rules-draft.md「入口の画面」）。
 // - 見ている向きは、月の方角（潜る海は月が昇って間もない海なので、潜航の始まりには月が水平線の少し上にある）
@@ -16,6 +20,7 @@ import { heightHere, seaFromWind, WAVE_SETS } from '@/lib/scene/oceanWaves'
 // - 風 → 波の高さと間隔、白波（lib/scene/oceanWaves.ts）、雲 → 空、雨・雪 → 降るもの、視程 → 霧。取得した天気にないもの（雷など）は描かない
 // - 海そのものの色は、その海で人工衛星が測った、海から出てくる光の割合（Rrs）× 降りそそぐ光（lib/scene/sky.ts）
 // - 暗いと、人の目には色が見えない（色の見え方 uColour）
+// - 星は、その海からその時刻に見える本物の星と惑星（lib/scene/stars.ts、./Stars.tsx）
 // - 日食と月食のときは、欠けた形と暗さを描き、形が分かるように、海と空ごと最大 2 倍に寄る
 // 潜ると、水面を抜けて水の中へ入り、そのあとは消える（水の中の景色は、正直な光の決まりで見える）
 // 見ている向き（lib/scene/gaze.ts）も、ここで毎フレーム決めて、水の中のものと分け合う。
@@ -52,14 +57,6 @@ const ENTERING_HALF = 0.32
 /** 顔が水に入っていく割合。since は、水に入る時刻からの秒 */
 export const entering = (since: number) => THREE.MathUtils.smoothstep(since, -ENTERING_HALF, ENTERING_HALF)
 
-/** 入るとき、水の線は画面の下から上へ、波打ちながら通り過ぎる。海の眺めと泡（WaterPassage）が、同じ線を使う */
-export const WATERLINE = /* glsl */ `
-  float belowWaterline(vec2 ndc, float entered, float time) {
-    float line = -1.35 + entered * 2.7 + 0.07 * sin(ndc.x * 2.1 + time * 2.3) + 0.03 * sin(ndc.x * 5.3 - time * 3.1);
-    return smoothstep(-0.05, 0.05, line - ndc.y);
-  }
-`
-
 const vertexShader = `
   varying vec2 vNdc;
   void main() {
@@ -70,10 +67,7 @@ const vertexShader = `
 
 const fragmentShader = `
   precision highp float;
-  const float LONG_TILE = ${WAVE_SETS[0].tile.toFixed(1)};
-  const float MIDDLE_TILE = ${WAVE_SETS[1].tile.toFixed(1)};
   const float SHORT_TILE = ${WAVE_SETS[2].tile.toFixed(1)};
-  const float FAR = 5000.0;
   uniform float uTime;
   uniform float uWind;
   uniform float uRain;
@@ -84,7 +78,6 @@ const fragmentShader = `
   uniform vec3 uSeaBody; // 海そのものの色（物理で出した、目に見える色）
   uniform float uDay;     // 地平線のあたりの明るさから決めた、昼らしさ 0..1
   uniform float uColour;  // 目が色を感じられる割合 0..1
-  uniform float uStars;   // 星が見える割合
   uniform float uAspect;
   uniform float uTanHalf;
   uniform float uPixel;   // 1 ピクセルの大きさ（tan の単位）
@@ -125,58 +118,9 @@ const fragmentShader = `
   uniform vec2 uFocus;
   varying vec2 vNdc;
   ${WATERLINE}
-
-  float hash(vec2 p) {
-    p = fract(p * vec2(123.34, 345.45));
-    p += dot(p, p + 34.345);
-    return fract(p.x * p.y);
-  }
-  float noise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x),
-               mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
-  }
-  float fbm(vec2 p) {
-    float v = 0.0, a = 0.5;
-    for (int i = 0; i < 4; i++) { v += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; }
-    return v;
-  }
-
-  // 風の進む向きを x とした、海の上の位置
-  vec2 toWind(vec2 p) { return vec2(dot(p, uWindDir), dot(p, vec2(-uWindDir.y, uWindDir.x))); }
-  vec2 fromWind(vec2 g) { return g.x * uWindDir + g.y * vec2(-uWindDir.y, uWindDir.x); }
-
-  // 海面の高さ（m）。width（m）より細かい波は、ならして見る
-  float surface(vec2 q, float width) {
-    float l = log2(max(width, 0.001) * 256.0);
-    return textureLod(uLong, q / LONG_TILE, l - log2(LONG_TILE)).r + textureLod(uMiddle, q / MIDDLE_TILE, l - log2(MIDDLE_TILE)).r;
-  }
-
-  // 目から出た光線が、海面に当たるまでの距離（m）。当たらなければ -1
-  float reach(vec3 eye, vec3 d) {
-    float t = 0.0;
-    if (eye.y > uTop) {
-      if (d.y >= 0.0) return -1.0;
-      t = (uTop - eye.y) / d.y;
-    }
-    float before = 0.0, gapBefore = 1.0;
-    // 水平より上へ向かう光線は、目が海面に近いと、細い波の山を飛び越えやすい。
-    // 近くは細かく、遠くは大きく進めて、奥の波まで届かせる
-    bool up = d.y > 0.0;
-    for (int i = 0; i < 72; i++) {
-      if (t > FAR || (!up && i >= 32)) break;
-      vec3 p = eye + d * t;
-      if (up && p.y > uTop) return -1.0;
-      float gap = p.y - surface(toWind(p.xz), 0.04 * t);
-      if (gap < 0.0) return max(0.05, i == 0 ? t : mix(before, t, gapBefore / max(gapBefore - gap, 1e-4)));
-      before = t; gapBefore = gap;
-      t += max(gap / (uSteep + max(-d.y, 0.0)), up ? 0.06 + mix(0.07, 0.13, smoothstep(5.0, 15.0, t)) * t : 0.13 * t);
-    }
-    if (d.y >= 0.0) return -1.0;
-    // 波の谷では、目が平らな海面より低くなる。そのときは、最後に調べた所を海面とする（空が抜けて見えない）
-    return eye.y > 0.0 ? min(-eye.y / d.y, 60000.0) : max(before, 0.05);
-  }
+  ${NOISE_GLSL}
+  ${CLOUD_GLSL}
+  ${REACH_GLSL}
 
   // 物理で出した空の色（列は左右、行は高さ）。厚い雲の下では色が抜ける
   vec3 skyAt(float x, float y) {
@@ -303,16 +247,9 @@ const fragmentShader = `
     if (open > 0.5) {
       y = max(y, 0.0005);
       col = skyAt(p.x, y);
-      // 雲：地平線へ向かって細かく詰まる。風下へ流れる
-      vec2 cp = vec2(p.x, 1.0) / (y + 0.16) * 0.62 + uWindDir * uTime * (0.004 + uWind * 0.020);
-      cover = smoothstep(0.78 - uClouds * 0.62, 1.02 - uClouds * 0.50, fbm(cp * 1.5) + 0.12);
+      vec2 cp = cloudPlace(p.x, y);
+      cover = cloudCover(cp);
       vec3 cloudCol = mix(skyAt(p.x, 0.05) * 1.10 + 0.01, skyAt(p.x, 0.6) * 0.95, fbm(cp * 2.3 + 7.0));
-      // 星：暗くて雲のないところだけ
-      vec2 sg = p * 60.0;
-      vec2 sc = fract(sg) - 0.5;
-      float star = smoothstep(0.12, 0.0, length(sc)) * step(0.93, hash(floor(sg)));
-      star *= 0.55 + 0.45 * sin(uTime * 0.6 + hash(floor(sg) + 3.0) * 6.28);
-      col += star * uStars * smoothstep(0.01, 0.12, y) * 0.5;
       col = mix(col, cloudCol, cover * 0.88);
     } else {
       col = sea(eye, dir, far, haze);
@@ -405,11 +342,6 @@ const fragmentShader = `
 
 const sm = (x: number, a: number, b: number) => THREE.MathUtils.smoothstep(x, a, b)
 
-// 大気の屈折で、見える高さが上がる量（度）。本当の高さから求める Sæmundsson (1986) の式、気温 10℃・1010 hPa のとき
-function refraction(altDeg: number): number {
-  const h = Math.max(-1.5, altDeg)
-  return 1.02 / Math.tan(((h + 10.3 / (h + 5.11)) * Math.PI) / 180) / 60
-}
 // 円盤の縦の大きさが、屈折で何倍になるか（上の縁と下の縁の、上がり方の差から）
 function squash(altDeg: number, radiusDeg: number): number {
   const top = altDeg + radiusDeg, bottom = altDeg - radiusDeg
@@ -467,9 +399,9 @@ export function SurfaceView({
   divePulse = 0, surfacePulse = 0, windDeg = 0,
   moonAltitude = -90, moonAzimuth = 90, moonIllumination = 0, atSurface = true, seaColour = null,
   moonPoleAltitude = 90, moonPoleAzimuth = 0,
-  landing = 0, gaze, riseSeconds = 6, eclipse = null, lunar = null,
+  landing = 0, gaze, riseSeconds = 6, eclipse = null, lunar = null, skyPlace = null, skyMs = 0,
 }: DeepSeaCanvasProps) {
-  const meshRef = useRef<THREE.Mesh>(null)
+  const viewRef = useRef<THREE.Group>(null)
   const seen = useRef({ dive: divePulse, surface: surfacePulse })
   const moment = useRef<{ kind: 'dive' | 'surface', start: number, pitch: number, zoom: number } | null>(null)
   const zoom = useRef(1)
@@ -494,24 +426,31 @@ export function SurfaceView({
   // 月の表側の明るさの地図（まだ届いていないときは、模様なし）
   const moonMap = useMoonMap()
 
-  // 空は、太陽と月が動くのに合わせて計算し直す（高さと方角を 0.2° 単位に丸めて、計算の回数を抑える）
-  const r = (v: number) => Math.round(v * 5) / 5
+  // 空の色は、1 分ごとと、天気や海が変わったときに計算し直す（1 分で空は 0.25° しか回らない）
+  const minute = skyPlace ? Math.floor(skyMs / 60_000) : 0
   const sunShare = eclipse ? Math.round((1 - eclipse.covered) * 100) / 100 : 1
   const moonLight = lunar ? Math.round(lunar.light * 1000) / 1000 : 1
   const sky = useMemo(() => computeSky({
-    sunAltitude: r(sunAltitude), sunAzimuth: r(sunAzimuth), moonAltitude: r(moonAltitude), moonAzimuth: r(moonAzimuth),
-    moonIllumination: r(moonIllumination), clouds: Math.round(clouds), viewAzimuth: r(viewAzimuth), halfWidthDeg: r(halfWidthDeg),
+    sunAltitude, sunAzimuth, moonAltitude, moonAzimuth, moonIllumination, clouds, viewAzimuth, halfWidthDeg,
     rrs: seaColour?.rrs, sunShare, moonLight,
-  }), [sunAltitude, sunAzimuth, moonAltitude, moonAzimuth, moonIllumination, clouds, viewAzimuth, halfWidthDeg, seaColour, sunShare, moonLight]) // eslint-disable-line react-hooks/exhaustive-deps
+  }), [minute, skyPlace?.lat, skyPlace?.lon, clouds, halfWidthDeg, seaColour, sunShare, moonLight]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     ;(texture.image.data as Uint8Array).set(sky.texture)
     texture.needsUpdate = true
   }, [sky, texture])
 
+  // いま見えている星と惑星
+  const stars = useMemo(() => skyPlace ? starField({
+    ms: skyMs, lat: skyPlace.lat, lon: skyPlace.lon, viewAzimuth, halfWidthDeg, luminance: sky.luminance,
+    moonAltitude: moonAltitude + refraction(moonAltitude), moonAzimuth,
+    // 月の光は、欠けるほど急に暗くなる（光っている割合のおおよそ 3 乗。lib/scene/sky.ts と同じ）。雲があれば弱い
+    moonLight: Math.pow(moonIllumination, 3) * moonLight * (1 - (clouds / 100) * 0.9),
+  }) : null, [skyMs, skyPlace?.lat, skyPlace?.lon, viewAzimuth, halfWidthDeg, sky, moonAltitude, moonAzimuth, moonIllumination, moonLight, clouds]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const material = useMemo(() => new THREE.ShaderMaterial({
     uniforms: {
       ...Object.fromEntries(
-        ['uTime', 'uWind', 'uRain', 'uSnow', 'uClouds', 'uFog', 'uReady', 'uDay', 'uColour', 'uStars', 'uAspect', 'uTanHalf',
+        ['uTime', 'uWind', 'uRain', 'uSnow', 'uClouds', 'uFog', 'uReady', 'uDay', 'uColour', 'uAspect', 'uTanHalf',
           'uPixel', 'uSkyHalf', 'uSunOn', 'uMoonOn', 'uMoonIllum', 'uMoonMapOn', 'uUnder', 'uEye', 'uOpacity', 'uLook', 'uTop', 'uSteep', 'uRipple', 'uSunLight', 'uCopper', 'uMoonLight']
           .map((name) => [name, { value: 0 }]),
       ),
@@ -569,7 +508,6 @@ export function SurfaceView({
     ;(u.uSeaBody.value as THREE.Color).lerp(new THREE.Color(...sky.seaBody), Math.min(1, delta * (speed > 100 ? 1000 : 1.2)))
     ease('uDay', clamp01((sky.horizonLevel - 0.3) / 0.6), speed)
     ease('uColour', sky.colour, speed)
-    ease('uStars', clamp01((0.45 - sky.horizonLevel) / 0.15) * (1 - clouds / 100), speed)
     ease('uReady', seaReady ? 1 : 0, 1.3)
     u.uAspect.value = aspect
     u.uTanHalf.value = tanHalf
@@ -721,7 +659,7 @@ export function SurfaceView({
     if (!started.current) { started.current = true; u.uOpacity.value = show }
     u.uOpacity.value = THREE.MathUtils.lerp(u.uOpacity.value, show, Math.min(1, delta * (show ? (m?.kind === 'surface' ? 5 : 1.5) : inWater ? 10 : 0.8)))
     const visible = u.uOpacity.value > 0.003
-    if (meshRef.current) meshRef.current.visible = visible
+    if (viewRef.current) viewRef.current.visible = visible
     if (visible) {
       field.draw(gl, waves, seaClock.current + t, delta)
       ;[u.uLong.value, u.uMiddle.value, u.uShort.value] = field.textures()
@@ -729,8 +667,11 @@ export function SurfaceView({
   })
 
   return (
-    <mesh ref={meshRef} material={material} frustumCulled={false} renderOrder={100}>
-      <planeGeometry args={[2, 2]} />
-    </mesh>
+    <group ref={viewRef}>
+      <mesh material={material} frustumCulled={false} renderOrder={100}>
+        <planeGeometry args={[2, 2]} />
+      </mesh>
+      <Stars field={stars} uniforms={material.uniforms} />
+    </group>
   )
 }

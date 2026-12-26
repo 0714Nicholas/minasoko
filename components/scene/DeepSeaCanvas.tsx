@@ -37,6 +37,9 @@ export interface DeepSeaCanvasProps {
   sunAltitude?: number
   /** その海の太陽の方角（度、北が 0、東が 90） */
   sunAzimuth?: number
+  /** いま居る海の点と時刻。どの星が見えるかを決める。天気が届くまでは null（海は霧のなか） */
+  skyPlace?: { lat: number, lon: number } | null
+  skyMs?: number
   /** いまの日食（lib/weather/eclipse.ts）。起きていなければ null */
   eclipse?: SolarEclipse | null
   /** いまの月食（lib/weather/eclipse.ts）。起きていなければ null */
