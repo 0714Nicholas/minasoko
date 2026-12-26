@@ -73,10 +73,12 @@ export type SkyInput = {
   clouds: number
   /** 日食で隠れずに残っている、太陽の面の割合 0..1（ふだんは 1） */
   sunShare?: number
+  /** 月食のあいだも月に届いている、太陽の光の割合 0..1（ふだんは 1） */
+  moonLight?: number
 }
 
 /** 水面のすぐ下の明るさ（lux）と、そのうち月の光の割合 */
-export function lightBelowSurface({ sunAltitude, moonAltitude, moonIllumination, clouds, sunShare = 1 }: SkyInput) {
+export function lightBelowSurface({ sunAltitude, moonAltitude, moonIllumination, clouds, sunShare = 1, moonLight = 1 }: SkyInput) {
   const cloud = 1 - 0.8 * Math.max(0, Math.min(1, clouds / 100))
   // 太陽：高いほど、まっすぐ来る光の割合が増える。空からの光（散らばった光）は 93% が水に入る
   const sky = Math.pow(10, interp(SUN_TABLE, sunAltitude))
@@ -86,7 +88,7 @@ export function lightBelowSurface({ sunAltitude, moonAltitude, moonIllumination,
   // 地平線の近くでは、大気で弱まり、水面でほとんど跳ね返る
   const moon = moonAltitude > 0
     ? 0.25 * Math.pow(Math.max(0, Math.min(1, moonIllumination)), 3) * Math.sin((moonAltitude * Math.PI) / 180)
-      * Math.pow(10, -0.4 * 0.2 * (airmass(moonAltitude) - 1)) * waterTransmission(moonAltitude) * cloud
+      * Math.pow(10, -0.4 * 0.2 * (airmass(moonAltitude) - 1)) * waterTransmission(moonAltitude) * cloud * moonLight
     : 0
   return { lux: sun + moon, moonShare: moon / Math.max(1e-12, sun + moon) }
 }

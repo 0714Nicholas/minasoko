@@ -16,7 +16,7 @@ import { OFFSHORE } from '@/lib/scene/offshoreData'
 import { SurfaceLight } from './SurfaceLight'
 import { SoundBubbles } from './SoundVisuals'
 import type { UnderwaterLight } from '@/lib/scene/light'
-import type { SolarEclipse } from '@/lib/weather/eclipse'
+import type { LunarEclipse, SolarEclipse } from '@/lib/weather/eclipse'
 
 export interface DeepSeaCanvasProps {
   progress?: number
@@ -39,6 +39,8 @@ export interface DeepSeaCanvasProps {
   sunAzimuth?: number
   /** いまの日食（lib/weather/eclipse.ts）。起きていなければ null */
   eclipse?: SolarEclipse | null
+  /** いまの月食（lib/weather/eclipse.ts）。起きていなければ null */
+  lunar?: LunarEclipse | null
   /** 天気を取得できたか。できるまで海面は霧のなか */
   seaReady?: boolean
   /** 水面にいる（入口の画面・水面で待つ・ひとりで浮上したあと）。海面の眺めを見せる */

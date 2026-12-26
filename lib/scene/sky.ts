@@ -218,6 +218,8 @@ export type SkyInput = {
   rrs?: number[] | null
   /** 日食で隠れずに残っている、太陽の面の割合 0..1（ふだんは 1） */
   sunShare?: number
+  /** 月食のあいだも月に届いている、太陽の光の割合 0..1（ふだんは 1） */
+  moonLight?: number
 }
 
 // 日食では、隠れた面積のぶんだけ、画面の光の量を減らす。目は暗さに慣れるので、どんなに欠けても 15% より暗くはしない（作り手が決めた）
@@ -301,7 +303,7 @@ const MOON_REDDEN = 1.0
 export function computeSky(input: SkyInput): SkyView {
   const sun = dirOf(input.sunAltitude, input.sunAzimuth)
   const moon = dirOf(input.moonAltitude, input.moonAzimuth)
-  const moonScale = MOON_SCALE * Math.pow(Math.max(0, Math.min(1, input.moonIllumination)), 3)
+  const moonScale = MOON_SCALE * Math.pow(Math.max(0, Math.min(1, input.moonIllumination)), 3) * (input.moonLight ?? 1)
   const cloud = 1 - 0.75 * Math.max(0, Math.min(1, input.clouds / 100))
   const texture = new Uint8Array(SKY_COLUMNS * SKY_ROWS * 4)
   const spec = new Array(LAMBDAS.length).fill(0)
@@ -356,7 +358,7 @@ export function computeSky(input: SkyInput): SkyView {
     horizonLevel: horizonLevel / n,
     colour: colourSum / n,
     sunDisc: discColour(sun, 1, 0),
-    moonDisc: discColour(moon, moonScale, MOON_REDDEN),
+    moonDisc: discColour(moon, MOON_SCALE, MOON_REDDEN),
     seaBody,
     sunLight,
   }

@@ -11,7 +11,7 @@ const THIN_BY_DAY = 0.12
 /** 雲がこれより多ければ、隠れていると言う（%）。「曇っています」と同じ境目（lib/weather/seaCondition.ts） */
 export const CLOUDY = 70
 /** 月がこれより高ければ、入口の画面の上へ出ている（度。画面の上の端は約 26°） */
-const ABOVE_VIEW = 25
+export const ABOVE_VIEW = 25
 
 /** 月が見えないわけ。見えるはずのときは null。clouds が null なら、雲のことは分からない */
 export function moonHidden(illumination: number, sunUp: boolean, clouds: number | null): string | null {
