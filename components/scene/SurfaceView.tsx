@@ -338,9 +338,14 @@ const fragmentShader = `
       float sd = length(sv);
       float sr = max(${Math.tan((SUN_RADIUS_DEG * Math.PI) / 180)}, uPixel * 1.2);
       float sun = smoothstep(sr + uPixel, sr - uPixel, sd) * uSunOn * open * through;
-      col = mix(col, uSunCol, sun);
       // まぶしさ（目の中で、明るい光がにじむ）
-      col += uSunCol * exp(-sd / (sr * 6.0)) * 0.35 * uSunOn * step(0.0, uSunP.y) * (1.0 - cover) * (1.0 - veilA);
+      float dazzle = exp(-sd / (sr * 6.0)) * 0.35 * uSunOn * step(0.0, uSunP.y) * (1.0 - cover) * (1.0 - veilA);
+      // 目は、とても明るい光を白っぽく感じる。だから、そこの空の色を、太陽の色を少し残した白へ近づける。
+      // 太陽の色をそのまま塗ると空より暗くなり、足すと、赤はもう上限なので緑と青だけが増えて、緑がかって見える
+      vec3 bright = mix(sqrt(uSunCol), vec3(1.0), 0.6);
+      float power = mix(0.75, 0.9, smoothstep(0.0, 0.1, uSunP.y));
+      col = mix(min(col, vec3(1.0)), bright, dazzle * power);
+      col = mix(col, bright, sun * power);
 
       vec2 dv = vec2(p.x, y) - uMoonP;
       dv.y /= uSquash.y;
