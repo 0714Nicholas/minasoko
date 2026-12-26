@@ -16,7 +16,7 @@ import { heightHere, seaFromWind, WAVE_SETS } from '@/lib/scene/oceanWaves'
 // - 風 → 波の高さと間隔、白波（lib/scene/oceanWaves.ts）、雲 → 空、雨・雪 → 降るもの、視程 → 霧。取得した天気にないもの（雷など）は描かない
 // - 海そのものの色は、その海で人工衛星が測った、海から出てくる光の割合（Rrs）× 降りそそぐ光（lib/scene/sky.ts）
 // - 暗いと、人の目には色が見えない（色の見え方 uColour）
-// - 日食のときは、太陽の欠けと暗さを描き、欠けが分かるように、海と空ごと最大 2 倍に寄る
+// - 日食と月食のときは、欠けた形と暗さを描き、形が分かるように、海と空ごと最大 2 倍に寄る
 // 潜ると、水面を抜けて水の中へ入り、そのあとは消える（水の中の景色は、正直な光の決まりで見える）
 // 見ている向き（lib/scene/gaze.ts）も、ここで毎フレーム決めて、水の中のものと分け合う。
 // 潜る瞬間は、前を見たまま海面へ近づいて、水に入る。入る約0.6秒だけ、水の線が下から上へ通り過ぎる
@@ -33,12 +33,14 @@ const FOV_DEG = 45 // DeepSeaCanvas のカメラと同じ縦の画角
 const HORIZON_NDC = -0.16 // 水平線を、画面の真ん中より少し下に置く（少し上を見ている）
 const SUN_RADIUS_DEG = 0.27
 const MOON_RADIUS_DEG = 0.26
-// 日食のとき、どこまで寄るか（倍）。太陽は画面で 10 ポイントほどしかなく、そのままでは欠けに気づかないため（作り手が決めた）
+// 日食と月食のとき、どこまで寄るか（倍）。太陽と月は画面で 10 ポイントほどしかなく、そのままでは欠けに気づかないため（作り手が決めた）
 const ECLIPSE_ZOOM = 2
-// そのとき、太陽が入口の文字にかからない高さ（画面の縦の位置、-1..1）。これより上へ出るなら、寄りかたを弱める
+// そのとき、太陽や月が入口の文字にかからない高さ（画面の縦の位置、-1..1）。これより上へ出るなら、寄りかたを弱める
 const ECLIPSE_TOP_NDC = 0.46
 // ほとんど隠れて、残りが糸のように細くなったときの、見せる太さ（ポイント）。残った太陽は細くてもまぶしく、消えては見えない
 const THIN_SUN_PX = 1.2
+// 皆既月食の月の色。赤さと明るさは作り手が決めた（本物は、そのときの地球の空気の汚れで、明るい橙から黒に近い赤まで変わる）
+const COPPER = 'vec3(0.66, 0.24, 0.12)'
 // 「潜る」を押してから、ふだんの広さに戻すまでの長さ（秒）。水に入る（2.1 秒）より前に戻し終える
 const ZOOM_OUT_SECONDS = 1.7
 // 潜る瞬間の進み具合（0..1）。水に入るのは 0.28（水の音が鳴る時刻、FathomApp と同じ）
@@ -116,6 +118,9 @@ const fragmentShader = `
   uniform float uLook;    // 水平線より上へ向いている角度（ラジアン、下を向くと負）
   uniform vec4 uEclipse;  // 日食：太陽の半径を 1 とした、月の真ん中の位置（右、上）と半径（日食でなければ 0）、描く強さ 0..1
   uniform float uSunLight; // 日食で弱まった、太陽の光の割合
+  uniform vec4 uShadow;   // 月食：月の半径を 1 とした、地球の影の真ん中の位置（右、上）と、本影と半影の半径（月食でなければ 0）
+  uniform float uCopper;  // 皆既が近いほど強く見える、影の中の赤い光 0..1
+  uniform float uMoonLight; // 月食のあいだも月に届いている、太陽の光の割合
   uniform float uZoom;    // 画面を寄せる倍率（ふだんは 1）と、寄せる中心
   uniform vec2 uFocus;
   varying vec2 vNdc;
@@ -248,7 +253,7 @@ const fragmentShader = `
     // 空がほとんど雲なら、もとの光が見えないので映らない。水平線から顔を出すまで（中心が、半径のぶんだけ下にあるあいだ）も映らない
     float clear = (1.0 - uClouds * 0.85) * (1.0 - smoothstep(0.85, 1.0, uClouds));
     col += lin(uSunCol) * glitter(normalize(vec3(uSunP, 1.0)), view, slope, spread) * fres * uSunOn * smoothstep(-0.0047, 0.05, uSunP.y) * clear * 9.0 * uSunLight;
-    col += lin(uMoonCol) * glitter(normalize(vec3(uMoonP, 1.0)), view, slope, spread) * fres * uMoonOn * smoothstep(-0.0045, 0.05, uMoonP.y) * uMoonIllum * clear * (1.0 - uDay) * 3.0;
+    col += lin(uMoonCol) * glitter(normalize(vec3(uMoonP, 1.0)), view, slope, spread) * fres * uMoonOn * smoothstep(-0.0045, 0.05, uMoonP.y) * uMoonIllum * uMoonLight * clear * (1.0 - uDay) * 3.0;
 
     // 白波：高い波の山で砕け、泡はしばらく残って薄れる。風の向きに、すじになってのびる
     float foam = b.a * smoothstep(-1.3, 1.0, a.r / max(uCrestAt.x, 0.02));
@@ -278,7 +283,7 @@ const fragmentShader = `
 
   void main() {
     // 画面の点を、見ている向きで傾けて、水平な向きを基準にした位置（gnomonic）にする
-    // 日食で寄るときは、水平線と太陽の横の位置を動かさずに、見えている範囲だけを狭くする
+    // 日食と月食で寄るときは、水平線と、太陽や月の横の位置を動かさずに、見えている範囲だけを狭くする
     vec2 at = uFocus + (vNdc - uFocus) / uZoom;
     vec2 c = vec2(at.x * uAspect, at.y) * uTanHalf;
     float cl = cos(uLook), sl = sin(uLook);
@@ -380,9 +385,17 @@ const fragmentShader = `
       float albedo = uMoonMapOn > 0.5 ? texture2D(uMoonMap, lp * 0.5 + 0.5).r * 2.0 : 1.0;
       // 昼の空では、空そのものが明るいので、月は淡く見える。欠けた側も、地球の照り返しでかすかに光る
       float strength = mix(1.0, 0.3, day);
-      col += uMoonCol * (0.04 + 0.96 * lit) * albedo * disc * uMoonOn * through * strength;
+      vec3 face = uMoonCol * (0.04 + 0.96 * lit);
+      if (uShadow.w > 0.0) {
+        // 月食：地球の影に入った所は暗い。端では太陽の一部だけが隠れるので、だんだん暗くなる。
+        // 影の中にも、地球の空気を通って曲がった夕焼けの色の光が少し届く。月がすっかり入るころ、それが赤く見えてくる
+        float off = length(dv / mr - uShadow.xy);
+        float t = clamp((off - uShadow.z) / (uShadow.w - uShadow.z), 0.0, 1.0);
+        face = face * pow(t * t * (3.0 - 2.0 * t), 0.4545) + ${COPPER} * uCopper * mix(0.5, 1.0, smoothstep(0.1, 1.0, off / uShadow.z)) * (1.0 - t);
+      }
+      col += face * albedo * disc * uMoonOn * through * strength;
       // 月のまわりのにじみ（空気と目で散る光）。明るい月ほど、霧が濃いほど広く、昼の空では見えない
-      float glow = exp(-dm / (mr * (4.0 + uFog * 6.0))) * 0.20 * uMoonIllum * uMoonIllum * (1.0 - day);
+      float glow = exp(-dm / (mr * (4.0 + uFog * 6.0))) * 0.20 * uMoonIllum * uMoonIllum * uMoonLight * (1.0 - day);
       col += uMoonCol * glow * uMoonOn * smoothstep(-0.0045, 0.0045, uMoonP.y) * (1.0 - cover * 0.6) * (1.0 - clamp(flakes, 0.0, 1.0));
     }
 
@@ -454,7 +467,7 @@ export function SurfaceView({
   divePulse = 0, surfacePulse = 0, windDeg = 0,
   moonAltitude = -90, moonAzimuth = 90, moonIllumination = 0, atSurface = true, seaColour = null,
   moonPoleAltitude = 90, moonPoleAzimuth = 0,
-  landing = 0, gaze, riseSeconds = 6, eclipse = null,
+  landing = 0, gaze, riseSeconds = 6, eclipse = null, lunar = null,
 }: DeepSeaCanvasProps) {
   const meshRef = useRef<THREE.Mesh>(null)
   const seen = useRef({ dive: divePulse, surface: surfacePulse })
@@ -484,11 +497,12 @@ export function SurfaceView({
   // 空は、太陽と月が動くのに合わせて計算し直す（高さと方角を 0.2° 単位に丸めて、計算の回数を抑える）
   const r = (v: number) => Math.round(v * 5) / 5
   const sunShare = eclipse ? Math.round((1 - eclipse.covered) * 100) / 100 : 1
+  const moonLight = lunar ? Math.round(lunar.light * 1000) / 1000 : 1
   const sky = useMemo(() => computeSky({
     sunAltitude: r(sunAltitude), sunAzimuth: r(sunAzimuth), moonAltitude: r(moonAltitude), moonAzimuth: r(moonAzimuth),
     moonIllumination: r(moonIllumination), clouds: Math.round(clouds), viewAzimuth: r(viewAzimuth), halfWidthDeg: r(halfWidthDeg),
-    rrs: seaColour?.rrs, sunShare,
-  }), [sunAltitude, sunAzimuth, moonAltitude, moonAzimuth, moonIllumination, clouds, viewAzimuth, halfWidthDeg, seaColour, sunShare]) // eslint-disable-line react-hooks/exhaustive-deps
+    rrs: seaColour?.rrs, sunShare, moonLight,
+  }), [sunAltitude, sunAzimuth, moonAltitude, moonAzimuth, moonIllumination, clouds, viewAzimuth, halfWidthDeg, seaColour, sunShare, moonLight]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     ;(texture.image.data as Uint8Array).set(sky.texture)
     texture.needsUpdate = true
@@ -498,7 +512,7 @@ export function SurfaceView({
     uniforms: {
       ...Object.fromEntries(
         ['uTime', 'uWind', 'uRain', 'uSnow', 'uClouds', 'uFog', 'uReady', 'uDay', 'uColour', 'uStars', 'uAspect', 'uTanHalf',
-          'uPixel', 'uSkyHalf', 'uSunOn', 'uMoonOn', 'uMoonIllum', 'uMoonMapOn', 'uUnder', 'uEye', 'uOpacity', 'uLook', 'uTop', 'uSteep', 'uRipple', 'uSunLight']
+          'uPixel', 'uSkyHalf', 'uSunOn', 'uMoonOn', 'uMoonIllum', 'uMoonMapOn', 'uUnder', 'uEye', 'uOpacity', 'uLook', 'uTop', 'uSteep', 'uRipple', 'uSunLight', 'uCopper', 'uMoonLight']
           .map((name) => [name, { value: 0 }]),
       ),
       uSky: { value: texture },
@@ -512,7 +526,7 @@ export function SurfaceView({
       uMoonNorth: { value: new THREE.Vector2(0, 1) },
       uSquash: { value: new THREE.Vector2(1, 1) },
       uMoonMap: { value: BLANK as THREE.Texture },
-      uEclipse: { value: new THREE.Vector4() }, uZoom: { value: 1 }, uFocus: { value: new THREE.Vector2(0, HORIZON_NDC) },
+      uEclipse: { value: new THREE.Vector4() }, uShadow: { value: new THREE.Vector4() }, uZoom: { value: 1 }, uFocus: { value: new THREE.Vector2(0, HORIZON_NDC) },
       uSlopeVar: { value: new THREE.Vector3() },
       uRainFrame: { value: new THREE.Matrix3() }, uRainRun: { value: new THREE.Vector3() }, uRainCell: { value: new THREE.Vector3(1, 1, 1) },
       uSnowFrame: { value: new THREE.Matrix3() }, uSnowRun: { value: new THREE.Vector3() }, uSnowCell: { value: new THREE.Vector3(1, 1, 1) },
@@ -570,6 +584,10 @@ export function SurfaceView({
     // 日食のあいだの月は、太陽の欠けとして描く
     u.uMoonOn.value = place(moonApp, moonAzimuth, viewAzimuth, moonP) * (moonApp > -1 && !eclipse ? 1 : 0)
     u.uSunLight.value = sky.sunLight
+    ;(u.uShadow.value as THREE.Vector4).set(lunar?.x ?? 0, lunar?.y ?? 0, lunar?.umbra ?? 0, lunar?.penumbra ?? 0)
+    // 月の一部がまだ明るいうちは、まぶしくて、影の中の赤さは見えない
+    u.uCopper.value = lunar ? sm(lunar.magnitude, 0.6, 1) : 0
+    u.uMoonLight.value = moonLight
     ;(u.uSquash.value as THREE.Vector2).set(squash(sunAltitude, SUN_RADIUS_DEG), squash(moonAltitude, MOON_RADIUS_DEG))
     ;(u.uSunCol.value as THREE.Color).setRGB(...sky.sunDisc)
     ;(u.uMoonCol.value as THREE.Color).setRGB(...sky.moonDisc)
@@ -614,12 +632,13 @@ export function SurfaceView({
       look = up * (1 - k * k * k * (k * (k * 6 - 15) + 10))
       if (s >= riseSeconds + EMERGE_SECONDS) moment.current = null
     }
-    // 日食で太陽が見えているあいだは、水面にいるときだけ寄る。潜り始めたら、下を向きながら、ふだんの広さに戻す。
-    // 欠けが小さいうちと、雲で太陽が見えないときは寄らない
+    // 日食の太陽や月食の月が見えているあいだは、水面にいるときだけ寄る。潜り始めたら、下を向きながら、ふだんの広さに戻す。
+    // 欠けが小さいうちと、雲で見えないときは寄らない
     let near = 1
-    if (eclipse && atSurface && !m && sunApp > 0) {
-      const most = THREE.MathUtils.clamp((ECLIPSE_TOP_NDC - HORIZON_NDC) * tanHalf / Math.tan((sunApp * Math.PI) / 180), 1, ECLIPSE_ZOOM)
-      near = 1 + (most - 1) * sm(eclipse.magnitude, 0.05, 0.15) * (1 - sm(clouds, 55, 70))
+    const missing = eclipse?.magnitude ?? lunar?.magnitude ?? 0, height = eclipse ? sunApp : moonApp
+    if (missing > 0 && atSurface && !m && height > 0) {
+      const most = THREE.MathUtils.clamp((ECLIPSE_TOP_NDC - HORIZON_NDC) * tanHalf / Math.tan((height * Math.PI) / 180), 1, ECLIPSE_ZOOM)
+      near = 1 + (most - 1) * sm(missing, 0.05, 0.15) * (1 - sm(clouds, 55, 70))
     }
     if (m) zoom.current = Math.pow(m.zoom, 1 - sm(t - m.start, 0, ZOOM_OUT_SECONDS))
     else zoom.current += (near - zoom.current) * (speed > 100 ? 1 : Math.min(1, delta * 0.9))
@@ -634,7 +653,8 @@ export function SurfaceView({
       const shift = left > 0 && apart + eclipse.size >= 1 ? 1 + Math.max(0, least - left) / apart : 1
       bite.set(eclipse.x * shift, eclipse.y * shift, eclipse.size, sm(eclipse.magnitude, 0, 0.1))
     } else bite.set(0, 0, 0, 0)
-    ;(u.uFocus.value as THREE.Vector2).set(u.uSunOn.value > 0 ? THREE.MathUtils.clamp(sunP.x / (aspect * tanHalf), -1, 1) : 0, HORIZON_NDC)
+    const [centreOn, centre] = lunar ? [u.uMoonOn.value, moonP] : [u.uSunOn.value, sunP]
+    ;(u.uFocus.value as THREE.Vector2).set(centreOn > 0 ? THREE.MathUtils.clamp(centre.x / (aspect * tanHalf), -1, 1) : 0, HORIZON_NDC)
     // 潜る瞬間と浮上する瞬間のほかは、ゆっくり向きを変える（着地の進み具合は 1 秒ごとに届くため）
     pitch.current = m ? look : pitch.current + (look - pitch.current) * Math.min(1, delta * 1.5)
     if (gaze) gaze.current.pitch = pitch.current
@@ -642,7 +662,7 @@ export function SurfaceView({
     u.uLook.value = Math.atan(-HORIZON_NDC * tanHalf) - pitch.current
     if (gaze) {
       const sunUp = sunAltitude > -1
-      const strength = sunUp ? sm(sunAltitude, -1, 8) * (1 - clouds / 100 * 0.9) * sky.sunLight : moonIllumination * sm(moonAltitude, -1, 8) * 0.4 * (1 - clouds / 100 * 0.9)
+      const strength = sunUp ? sm(sunAltitude, -1, 8) * (1 - clouds / 100 * 0.9) * sky.sunLight : moonIllumination * moonLight * sm(moonAltitude, -1, 8) * 0.4 * (1 - clouds / 100 * 0.9)
       const v = sunUp ? viewVector(sunAltitude, sunAzimuth, viewAzimuth) : viewVector(moonAltitude, moonAzimuth, viewAzimuth)
       const disc = sunUp ? sky.sunDisc : sky.moonDisc
       // 暗い水の中では、目は光の色が分からない

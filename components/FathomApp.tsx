@@ -16,7 +16,7 @@ import { diveLengthMs } from '@/lib/schedule/sinking'
 import { seaCondition, type WeatherInput } from '@/lib/weather/seaCondition'
 import { sunPosition } from '@/lib/weather/sun'
 import { moonState } from '@/lib/weather/moon'
-import { solarEclipse } from '@/lib/weather/eclipse'
+import { lunarEclipse, solarEclipse } from '@/lib/weather/eclipse'
 import { useFathomDescent } from '@/hooks/useFathomDescent'
 
 import type { FathomPort } from '@/lib/scene/ports'
@@ -255,7 +255,7 @@ function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving }: 
   chosenAt: number
   /** 「現地はいま曇っています」、浮上したあとは「雨がやみました」など。新しい天気を受け取るまでは null */
   seaLine: string | null
-  /** 「月が昇ったばかりです」「月は雲に隠れています」、浮上したあとは「潜っている間に月が高くなりました」など。日食のときは、日食のこと。天気が届くまでは null */
+  /** 「月が昇ったばかりです」「月は雲に隠れています」、浮上したあとは「潜っている間に月が高くなりました」など。日食や月食のときは、そのこと。天気が届くまでは null */
   moonLine: string | null
   /** 押した「潜る」を渡す（「浮上する」を同じ高さに出すため） */
   onDive: (button: HTMLElement) => void
@@ -349,8 +349,9 @@ export function FathomApp() {
   const moonHere = moonState(minuteNow, divePoint.lat, divePoint.lon)
   const sunUp = sunPosition(minuteNow, divePoint.lat, divePoint.lon).altitude > 0
   const moonHiddenWord = moonHidden(moonHere.illumination, sunUp, data?.clouds ?? null)
-  // 日食のときは、月のことの代わりに、日食のことを言う
+  // 日食や月食のときは、いつもの月の文の代わりに、そのことを言う
   const eclipse = solarEclipse(minuteNow, divePoint.lat, divePoint.lon)
+  const lunar = lunarEclipse(minuteNow, divePoint.lat, divePoint.lon)
   const eclipseWord = eclipseWordFor(divePoint, minuteNow, data?.clouds ?? null)
   const weatherPending = loading || (!data && !weatherError)
   const moonWord = weatherPending || sea.moonriseOffsetMin == null ? null
@@ -378,6 +379,8 @@ export function FathomApp() {
 
   // 日食で隠れずに残っている、太陽の面の割合（ふだんは 1）
   const sunShare = eclipse ? 1 - eclipse.covered : 1
+  // 月食のあいだも月に届いている、太陽の光の割合（ふだんは 1）
+  const moonLight = lunar?.light ?? 1
 
   // 海底までの進み具合 0..1（音の流れに使う）
   const diveFraction = dive.fraction
@@ -411,12 +414,13 @@ export function FathomApp() {
       moonIllumination: moon?.illumination ?? 0,
       clouds,
       sunShare,
+      moonLight,
     }, depthMeters, seaColour?.chlorophyll)
     : null
   const seabedWords = dive.onSeabedMs < SEABED_WORDS_MS
   // 水面のすぐ下の光の明るさ（水の中の背景の明るさを、ここからの比で決める）
   const surfaceLightLevel = data
-    ? underwaterLight({ sunAltitude, moonAltitude: moon?.altitude ?? -90, moonIllumination: moon?.illumination ?? 0, clouds, sunShare }, 0, seaColour?.chlorophyll).level
+    ? underwaterLight({ sunAltitude, moonAltitude: moon?.altitude ?? -90, moonIllumination: moon?.illumination ?? 0, clouds, sunShare, moonLight }, 0, seaColour?.chlorophyll).level
     : 0
   // 画面の端を沈める紺色は、まわりが暗くなるにつれて薄くする。
   // 真っ暗な海では、黒より明るい紺色が端に残って、真ん中を照らす灯りと逆に見えるため（水の中の背景と同じ割合で暗くする）
@@ -701,6 +705,7 @@ export function FathomApp() {
           moonPoleAltitude={moon?.poleAltitude ?? 90}
           moonPoleAzimuth={moon?.poleAzimuth ?? 0}
           eclipse={data ? eclipse : null}
+          lunar={data ? lunar : null}
           seaName={currentPortName}
           light={honestLight}
           surfaceLightLevel={surfaceLightLevel}
