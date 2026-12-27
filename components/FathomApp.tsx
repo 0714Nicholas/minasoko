@@ -144,6 +144,8 @@ const hudStyles = `
   .phrase { display: inline-block; }
   /* 港の名前がいちばん長い「トリスタン・ダ・クーニャから」も、幅 375px の画面で 1 行に収まる大きさ */
   .nightly-title { font-size: clamp(18px, 2.3vh, 24px); line-height: 1.6; letter-spacing: 0.12em; color: #fff; }
+  .nightly-sub.is-late { animation: line-in 1.3s ease both; }
+  @keyframes line-in { from { opacity: 0; } }
   .nightly-sub { margin-top: 4px; font-size: 13px; color: rgba(255, 255, 255, 0.86); }
   /* 窓は 3D 側で描く。ここは場所を空けるだけ */
   .window-slot { flex: 1 1 0; min-height: 130px; width: 100%; max-width: 600px; margin: 14px 0; }
@@ -261,6 +263,13 @@ function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving, is
 }) {
   // その海の深さで決まる、海底に着くまでの長さ（いちばん浅い海で 1 分弱、深い海で 36 分ほど）
   const minutesToSeabed = Math.max(1, Math.round(diveLengthMs(sea.seabedDepth) / 60_000))
+  // 天気が遅れて、月や天気の行がないまま入口が見えていたら、届いたときに、景色と同じ速さでゆっくり出す
+  const hasLine = Boolean(seaLine || moonLine)
+  const [lateLine, setLateLine] = useState(false)
+  useEffect(() => {
+    if (isCovered || away != null) setLateLine(false)
+    else if (!hasLine) setLateLine(true)
+  }, [away, hasLine, isCovered])
   return (
     <div
       aria-hidden={isLeaving || away != null}
@@ -272,8 +281,8 @@ function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving, is
         <div className="nightly-title">
           <SeaPlaceText parts={seaPlaceParts(sea.port, sea.point)} />
         </div>
-        {seaLine || moonLine ? (
-          <div className="nightly-sub">
+        {hasLine ? (
+          <div className={`nightly-sub${lateLine ? ' is-late' : ''}`}>
             {moonLine ? <div>{moonLine}</div> : null}
             {seaLine ? <div>{seaLine}</div> : null}
           </div>
@@ -341,7 +350,7 @@ export function FathomApp() {
   const seaWord = loading || !seaNow ? null : seaNow.word
 
   // その海の月。入口で「月が昇ったばかりです」などと言う。新月のころや雲が多いときは、見えないわけを言う。
-  // 雲の量で言葉が変わるので、天気が届くか、取れないと分かるまでは言わない（出した言葉が途中で入れ替わらないように）
+  // 雲の量で言葉が変わるので、天気が届くまでは言わない（出した言葉が、遅れて届いた天気で入れ替わらないように）
   // 空は 1 分に 0.25° 回る。水面では 5 秒ごとに少しずつ動かし、月と星が跳んで見えないようにする。水の中では 1 分ごとで足りる
   const skyStep = hasDescended ? 60_000 : 5_000
   const skyNow = Math.floor(Date.now() / skyStep) * skyStep
@@ -353,7 +362,7 @@ export function FathomApp() {
   const lunar = lunarEclipse(skyNow, divePoint.lat, divePoint.lon)
   const specialWord = eclipseWordFor(divePoint, skyNow, data?.clouds ?? null) ?? showerWordFor(divePoint, skyNow, data?.clouds ?? null)
   const weatherPending = loading || (!data && !weatherError)
-  const moonWord = weatherPending || sea.moonriseOffsetMin == null ? null
+  const moonWord = loading || !data || sea.moonriseOffsetMin == null ? null
     : specialWord ?? moonHiddenWord ?? moonWordFor((skyNow - dive.chosenAt) / 60_000 - sea.moonriseOffsetMin, moonHere.altitude)
 
   // 潜ったときの時刻と天気。浮上したら、入口の 2 行で、そのあいだに海がどう変わったかを言う。
@@ -380,11 +389,13 @@ export function FathomApp() {
   const entranceAway = leaving ?? away
 
   // 窓と光に使う、その海の空
-  const sun = data ? sunPosition(skyNow, data.coord.lat, data.coord.lon) : null
-  const sunAltitude = sun?.altitude ?? 0
-  const moon = data ? moonState(skyNow, data.coord.lat, data.coord.lon) : null
+  // 太陽と月の場所は、天気が届いていなくても分かる。天気がないまま潜っても、水の中をその海の昼や夜の明るさにする
+  const skyPoint = data?.coord ?? divePoint
+  const sun = sunPosition(skyNow, skyPoint.lat, skyPoint.lon)
+  const sunAltitude = sun.altitude
+  const moon = moonState(skyNow, skyPoint.lat, skyPoint.lon)
   // 北半球では満ちていく月の右側が光る（南半球では逆）
-  const moonSide = moon ? (moon.waxing ? 1 : -1) * ((data?.coord.lat ?? 0) >= 0 ? 1 : -1) : 1
+  const moonSide = (moon.waxing ? 1 : -1) * (skyPoint.lat >= 0 ? 1 : -1)
   // 視程 10km で霧なし、500m 以下でいちばん濃い
   const fog = data?.visibility != null ? Math.max(0, Math.min(1, (10_000 - data.visibility) / 9_500)) : 0
 
@@ -419,11 +430,11 @@ export function FathomApp() {
     return () => { alive = false }
   }, [colourKey])
   // 正直な光：その点の空と、いまの水深と、その海の植物プランクトンの量で決まる
-  const honestLight = depthMeters != null && data
+  const honestLight = depthMeters != null
     ? underwaterLight({
       sunAltitude,
-      moonAltitude: moon?.altitude ?? -90,
-      moonIllumination: moon?.illumination ?? 0,
+      moonAltitude: moon.altitude,
+      moonIllumination: moon.illumination,
       clouds,
       sunShare,
       moonLight,
@@ -431,9 +442,7 @@ export function FathomApp() {
     : null
   const seabedWords = dive.onSeabedMs < SEABED_WORDS_MS
   // 水面のすぐ下の光の明るさ（水の中の背景の明るさを、ここからの比で決める）
-  const surfaceLightLevel = data
-    ? underwaterLight({ sunAltitude, moonAltitude: moon?.altitude ?? -90, moonIllumination: moon?.illumination ?? 0, clouds, sunShare, moonLight }, 0, seaColour?.chlorophyll).level
-    : 0
+  const surfaceLightLevel = underwaterLight({ sunAltitude, moonAltitude: moon.altitude, moonIllumination: moon.illumination, clouds, sunShare, moonLight }, 0, seaColour?.chlorophyll).level
   // 画面の端を沈める紺色は、まわりが暗くなるにつれて薄くする。
   // 真っ暗な海では、黒より明るい紺色が端に残って、真ん中を照らす灯りと逆に見えるため（水の中の背景と同じ割合で暗くする）
   const edgeShade = honestLight && surfaceLightLevel > 0
@@ -458,7 +467,7 @@ export function FathomApp() {
     plain: true,
     seaName: sea.port.name,
     harmonyEpoch: startedAt ?? dive.chosenAt,
-    sunAltitude: data ? sunAltitude : undefined,
+    sunAltitude,
   })
 
   const { setVolume, applySpatial } = audio
@@ -732,19 +741,19 @@ export function FathomApp() {
           complete={!weatherPending}
           onDrawn={handleDrawn}
           onPrepared={handlePrepared}
-          sunAzimuth={sun?.azimuth ?? 180}
+          sunAzimuth={sun.azimuth}
           atSurface={beaconMounted}
           divePulse={divePulse}
           surfacePulse={surfacePulse}
           riseSeconds={riseSeconds}
           riseSpeed={dive.riseSpeed}
           windDeg={data?.windDeg ?? 0}
-          moonAltitude={moon?.altitude ?? -90}
-          moonAzimuth={moon?.azimuth ?? 90}
-          moonIllumination={moon?.illumination ?? 0}
+          moonAltitude={moon.altitude}
+          moonAzimuth={moon.azimuth}
+          moonIllumination={moon.illumination}
           moonSide={moonSide}
-          moonPoleAltitude={moon?.poleAltitude ?? 90}
-          moonPoleAzimuth={moon?.poleAzimuth ?? 0}
+          moonPoleAltitude={moon.poleAltitude}
+          moonPoleAzimuth={moon.poleAzimuth}
           skyPlace={data ? data.coord : null}
           skyMs={skyNow}
           eclipse={data ? eclipse : null}
