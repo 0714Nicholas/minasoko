@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DIVE_MOMENT_SECONDS, EMERGE_SECONDS, ENTRY_AT } from '@/components/scene/SurfaceView'
 import { RISE_SOUND_LEAD, SURFACE_SECONDS } from '@/lib/audio/passageSound'
 import { Opening } from '@/components/Opening'
+import { EntranceCue } from '@/components/EntranceCue'
 import { SLEEP_MINUTES, SurfaceControl } from '@/components/SurfaceControl'
 import { DeepSeaCanvas } from '@/components/scene/DeepSeaCanvas'
 import { DEFAULT_MASTER_VOLUME, useDeepSeaAudio } from '@/hooks/useDeepSeaAudio'
@@ -14,7 +15,6 @@ import { CLOUDY, moonHidden, moonWord as moonWordFor } from '@/lib/scene/moonWor
 import { moonChange, weatherChange } from '@/lib/scene/seaChange'
 import { seaPlace, seaPlaceParts } from '@/lib/scene/seaPlace'
 import { rememberShownSea } from '@/lib/scene/shownSea'
-import { diveLengthMs } from '@/lib/schedule/sinking'
 import { seaCondition, type WeatherInput } from '@/lib/weather/seaCondition'
 import { sunPosition } from '@/lib/weather/sun'
 import { moonState } from '@/lib/weather/moon'
@@ -155,8 +155,15 @@ const hudStyles = `
   .sea-landing .landing-link { position: relative; margin-top: 14px; font-size: 11px; text-transform: none; }
   /* 指で押しやすいように、見た目を変えずに、押せる範囲だけを 44px の高さに広げる（下の OpenWeather の文字にはかからない） */
   .sea-landing .landing-link::before { content: ''; position: absolute; inset: -12px -14px -8px; }
-  /* 「潜る」の下の 1 行：海底に着くまでの長さ */
-  .landing-note { margin: 0; text-align: center; font-size: 12px; line-height: 1.6; letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.7); text-shadow: 0 1px 3px rgba(2, 8, 16, 0.75), 0 0 22px rgba(2, 8, 16, 0.85); }
+  /* 「潜る」の下：潜る前に時間を決めたい人のための行。中身が替わっても「潜る」が動かないように、高さは同じにしておく。
+     押せる範囲は上下 44px で、下のリンクの範囲と重ならない */
+  .entrance-cue { min-height: 44px; margin: 0 -24px -2px; font-size: 12px; letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.72); text-shadow: 0 1px 3px rgba(2, 8, 16, 0.75), 0 0 22px rgba(2, 8, 16, 0.85); }
+  .entrance-cue > div { display: flex; align-items: center; justify-content: center; animation: line-in 0.5s ease both; }
+  .entrance-cue span { text-align: center; }
+  .entrance-cue button { min-height: 44px; min-width: 44px; padding: 0 14px; border: none; background: none; cursor: pointer; font: inherit; letter-spacing: inherit; color: inherit; text-shadow: inherit; outline: none; }
+  .entrance-cue [role='group'] button { font-size: 14px; color: rgba(255, 255, 255, 0.86); }
+  .entrance-cue button:focus-visible { color: #fff; text-decoration: underline; text-underline-offset: 6px; }
+  @media (hover: hover) { .entrance-cue button:hover { color: #fff; } }
   .data-credit { margin: 12px 0 0; font-size: 10px; letter-spacing: 0.04em; color: rgba(255, 255, 255, 0.58); text-shadow: 0 0 6px rgba(2, 5, 10, 0.9); }
   .data-credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
   /* 入口の画面では、ボタンを下にずらさず文章の流れの中に置く（ずらすと下のボタンに重なる） */
@@ -200,9 +207,9 @@ const hudStyles = `
     .nightly-title { font-size: 18px; line-height: 1.4; }
     .nightly-sub { font-size: 11px; }
     .window-slot { min-height: 110px; margin: 6px 0; }
-    .landing-note { font-size: 11px; }
     .sea-landing .descend-beacon { margin: 2px 0 0; padding: 10px 36px; }
     .sea-landing .landing-link { margin-top: 4px; }
+    .entrance-cue { margin-bottom: 10px; }
     .sea-landing .landing-link::before { inset: -14px -14px -5px; }
     .data-credit { margin-top: 6px; }
   }
@@ -216,6 +223,8 @@ const hudStyles = `
     .nightly { padding: 0; }
     .sea-landing .window-slot { height: 100%; margin: 0; }
     .sea-landing .landing-inner { flex-direction: column; padding: 0; }
+    .entrance-cue { margin-inline: 0; }
+    .entrance-cue button { padding-inline: 10px; white-space: nowrap; }
 
     /* 入口の「潜る」は右の列にあるので、潜航中は高さを合わせず、下の端に置く（海底のことばと重ねない） */
     .surface-control { top: auto !important; bottom: calc(100vh - 100dvh + max(16px, env(safe-area-inset-bottom))) !important; }
@@ -245,8 +254,8 @@ function DataCredit() {
 type Away = 'slow' | 'now' | 'words' | null
 
 // 入口。画面いっぱいに、いま月が選んでいる海の海面を見せる。
-// 見れば分かることは言葉にしない。書くのは、どの海か、その海の月、海底に着くまでの長さと「潜る」だけ（docs/rules-draft.md）
-function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving, isCovered, away }: {
+// 見れば分かることは言葉にしない。書くのは、どの海か、その海の月、「潜る」と「時間を決める」だけ（docs/rules-draft.md）
+function EntranceStage({ sea, chosenAt, seaLine, moonLine, cueMinutes, onChooseCue, onDive, isLeaving, isCovered, away }: {
   sea: OwnDive['sea']
   /** その海を選んだ時刻。「データの出典」に、同じ海の緯度と経度を出すために渡す */
   chosenAt: number
@@ -254,6 +263,9 @@ function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving, is
   seaLine: string | null
   /** 「月が昇ったばかりです」「月は雲に隠れています」、浮上したあとは「潜っている間に月が高くなりました」など。日食・月食・流星群のときは、そのこと。天気が届くまでは null */
   moonLine: string | null
+  /** 潜ってから何分後に音で知らせるか。決めていなければ null */
+  cueMinutes: number | null
+  onChooseCue: (minutes: number | null) => void
   /** 押した「潜る」を渡す（「浮上する」を同じ高さに出すため） */
   onDive: (button: HTMLElement) => void
   isLeaving: boolean
@@ -261,8 +273,6 @@ function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving, is
   isCovered: boolean
   away: Away
 }) {
-  // その海の深さで決まる、海底に着くまでの長さ（いちばん浅い海で 1 分弱、深い海で 36 分ほど）
-  const minutesToSeabed = Math.max(1, Math.round(diveLengthMs(sea.seabedDepth) / 60_000))
   // 天気が遅れて、月や天気の行がないまま入口が見えていたら、届いたときに、景色と同じ速さでゆっくり出す
   const hasLine = Boolean(seaLine || moonLine)
   const [lateLine, setLateLine] = useState(false)
@@ -301,7 +311,7 @@ function EntranceStage({ sea, chosenAt, seaLine, moonLine, onDive, isLeaving, is
         >
           <span className="descend-word font-mincho">潜る</span>
         </button>
-        <p className="landing-note font-mincho">海底まで約{minutesToSeabed}分</p>
+        <EntranceCue minutes={cueMinutes} onChoose={onChooseCue} />
         <a className="hud-btn landing-link" href="/rules" onClick={() => rememberShownSea(chosenAt)}><span className="font-mincho">このアプリについて</span></a>
         <DataCredit />
       </div>
@@ -492,6 +502,8 @@ export function FathomApp() {
     setCueDone(null)
     scheduleCue(next?.at ?? null)
   }, [scheduleCue])
+  // 潜る前に、入口で決めた長さ。「潜る」を押したときから数える。長さは毎回選ぶので、浮上したら忘れる
+  const [entranceCue, setEntranceCue] = useState<number | null>(null)
   const cueIsDue = cue != null && !rising && Date.now() >= cue.at
 
   // 寝るとき：決めた時間をかけて音を消していき、消えたら止める。知らせの音は鳴らさず、浮上もしない
@@ -553,6 +565,7 @@ export function FathomApp() {
     wasSurfaced.current = true
     setCue(null)
     setCueDone(null)
+    setEntranceCue(null)
     resetDescent()
     setBeaconLeaving(true)
     setBeaconMounted(true)
@@ -698,9 +711,10 @@ export function FathomApp() {
     leaveLanding()
     setDivedFrom({ at: Date.now(), weather: loading ? null : weatherNow })
     startDive()
+    if (entranceCue != null) setDiveCue(entranceCue)
     beginDescent()
     startDiveMoment()
-  }, [beginDescent, clearRiseTimers, hasDescended, leaveLanding, loading, setVolume, startDive, startDiveMoment, weatherNow])
+  }, [beginDescent, clearRiseTimers, entranceCue, hasDescended, leaveLanding, loading, setDiveCue, setVolume, startDive, startDiveMoment, weatherNow])
 
   // 開いたときは、景色と文字がそろい、水の中を描く準備ができるまで、Minasoko の月を出しておく
   const [entranceDrawn, setEntranceDrawn] = useState(false)
@@ -779,6 +793,8 @@ export function FathomApp() {
           chosenAt={dive.chosenAt}
           seaLine={seaLine}
           moonLine={moonLine}
+          cueMinutes={entranceCue}
+          onChooseCue={setEntranceCue}
           onDive={handleDive}
           isLeaving={beaconLeaving}
           isCovered={opening === 'covered'}
