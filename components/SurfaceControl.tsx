@@ -11,7 +11,7 @@ const ARM_MS = 600
 // 潜り始めに、「画面に触れると…」と出しておく長さ
 const HINT_MS = 9_000
 // 選べる長さ（分）。瞑想などの短い時間、25 分ごとに休む集中、長い集中
-const CUE_MINUTES = [10, 25, 90]
+export const CUE_MINUTES = [10, 25, 90]
 // 寝るときに、音を消すのにかける長さ（分）
 export const SLEEP_MINUTES = 30
 
